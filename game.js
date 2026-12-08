@@ -1517,6 +1517,124 @@ function ownerSprite(label) {   // the owner's name tag: a big gold crowned OWNE
   const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: true, depthWrite: false, fog: false }));
   s.scale.set(0.5 * W / 256, 0.125 * H / 64, 1); s.center.set(0.5, 32 / H); s.renderOrder = 10; return s;
 }
+// ===== THE ROYAL CAPE (the owner's, equipped from the OWNER menu): red velvet, gold trim, a gold crown on the back.
+//       Its shape comes from the ape model itself (the shoulders, and the back of the torso in the rest pose), so it
+//       hangs off the shoulders and clears the back; it swings back as you go, lifts as you fall, and flutters.
+const CAPE = { on: (() => { try { return !!JSON.parse(localStorage.getItem('gilla.royalCape')); } catch { return false; } })(), fit: null, tex: null, mat: null, list: new Set(), sent: '' };
+function capeFit() {
+  if (CAPE.fit !== null || !APE) return CAPE.fit || null;
+  CAPE.fit = false;
+  try {
+    const J = APE.json, root = new THREE.Group();
+    const bones = J.bones.map(b => { const o = new THREE.Bone(); o.name = b.name; o.position.fromArray(b.pos); o.quaternion.fromArray(b.quat); o.scale.fromArray(b.scale); return o; });
+    J.bones.forEach((b, i) => (b.parent >= 0 ? bones[b.parent] : root).add(bones[i]));
+    root.updateMatrixWorld(true);
+    const B = n => bones.find(o => o.name === n);
+    const spine = B('spine'), shL = B('shoulder_L') || B('upperarm_L'), shR = B('shoulder_R') || B('upperarm_R'), neck = B('neck');
+    if (!spine || !shL || !shR) return null;
+    const pL = wp(shL), pR = wp(shR), top = pL.clone().add(pR).multiplyScalar(0.5), sp = wp(spine);
+    if (neck) top.y = Math.min(top.y, wp(neck).y);
+    const W = Math.max(0.05, pL.distanceTo(pR));
+    // the torso's back, in the rest pose (the model faces -Z: its back is +Z)
+    let verts = [];
+    const ti = J.parts.findIndex(p => p.name === 'Gilla_Torso');
+    if (ti >= 0) {
+      const a = APE.geos[ti].attributes.position, M = bones[0].matrixWorld, v = new V3();
+      for (let i = 0; i < a.count; i++) { v.fromBufferAttribute(a, i).applyMatrix4(M); verts.push([v.y, v.z, v.x]); }
+      const near = verts.filter(q => Math.abs(q[2] - top.x) < W * 3 && Math.abs(q[0] - sp.y) < W * 4);
+      verts = near.length > 20 ? near : [];   // (doesn't look like the torso round the spine: use the bones alone)
+    }
+    const minY = verts.length ? Math.min(...verts.map(q => q[0])) : sp.y - W * 0.9;
+    const L = Math.max(W * 0.8, top.y - minY + W * 0.12), band = W * 0.12, gap = W * 0.05;
+    const backAt = y => { let z = -Infinity; for (const q of verts) if (Math.abs(q[0] - y) < band && Math.abs(q[2] - top.x) < W * 0.6) z = Math.max(z, q[1]); return z === -Infinity ? sp.z + W * 0.32 : z; };
+    const COLS = 8, ROWS = 12, pos = [], uv = [], idx = [];
+    let hang = -Infinity;
+    const inv = spine.matrixWorld.clone().invert(), p = new V3();
+    for (let r = 0; r <= ROWS; r++) {
+      const t = r / ROWS, y = top.y - L * t;
+      hang = Math.max(hang, backAt(y) + gap);   // (cloth falls straight from the widest point down)
+      const half = W * (0.46 + 0.3 * t);
+      for (let c = 0; c <= COLS; c++) {
+        const u = c / COLS, x = top.x + (u - 0.5) * 2 * half;
+        const wrap = (u - 0.5) * (u - 0.5) * W * 0.5 * (1 - t) * (1 - t);   // (the top corners come round the shoulders a little)
+        p.set(x, y, hang - wrap).applyMatrix4(inv);
+        pos.push(p.x, p.y, p.z); uv.push(u, 1 - t);
+        if (r < ROWS && c < COLS) { const k = r * (COLS + 1) + c; idx.push(k, k + COLS + 1, k + 1, k + 1, k + COLS + 1, k + COLS + 2); }
+      }
+    }
+    const o = new V3().applyMatrix4(inv);
+    const dirL = d => new V3(...d).applyMatrix4(inv).sub(o);   // one world unit that way, in the spine's own space
+    CAPE.fit = { pos: new Float32Array(pos), uv: new Float32Array(uv), idx, COLS, ROWS, W, L, backL: dirL([0, 0, 1]), upL: dirL([0, 1, 0]) };
+  } catch (e) { console.warn('royal cape', e); }
+  return CAPE.fit || null;
+}
+function capeMaterial() {
+  if (CAPE.mat) return CAPE.mat;
+  const c = document.createElement('canvas'); c.width = 256; c.height = 512; const g = c.getContext('2d');
+  const vel = g.createLinearGradient(0, 0, 0, 512); vel.addColorStop(0, '#8e0b1f'); vel.addColorStop(1, '#5a0614');
+  g.fillStyle = vel; g.fillRect(0, 0, 256, 512);
+  for (let x = 0; x < 256; x += 2) { g.fillStyle = 'rgba(0,0,0,' + (0.1 + 0.1 * Math.sin(x / 256 * Math.PI * 7)).toFixed(3) + ')'; g.fillRect(x, 0, 2, 512); }   // folds
+  const gold = (x, y, w, h) => { const gg = g.createLinearGradient(x, y, x + w, y + h); gg.addColorStop(0, '#fff0a0'); gg.addColorStop(0.5, '#e0a820'); gg.addColorStop(1, '#9a6a08'); g.fillStyle = gg; g.fillRect(x, y, w, h); };
+  gold(0, 0, 256, 22); gold(0, 0, 16, 512); gold(240, 0, 16, 512); gold(0, 488, 256, 24);
+  g.fillStyle = 'rgba(80,40,0,.6)'; g.fillRect(16, 22, 3, 466); g.fillRect(237, 22, 3, 466); g.fillRect(16, 485, 224, 3);
+  g.fillStyle = '#f7f2e6'; for (let x = 8; x < 256; x += 22) for (let k = 0; k < 2; k++) { g.beginPath(); g.ellipse(x + k * 11, 34 + k * 10, 5, 3, 0, 0, Math.PI * 2); g.fill(); }   // (an ermine row under the collar)
+  g.fillStyle = '#111'; for (let x = 8; x < 256; x += 22) g.fillRect(x - 1, 33, 2, 3);
+  // the crown, in gold, on the back
+  g.save(); g.translate(128, 170); g.scale(1.6, 1.6);
+  g.beginPath(); g.moveTo(-34, 22); g.lineTo(-40, -18); g.lineTo(-18, 2); g.lineTo(0, -30); g.lineTo(18, 2); g.lineTo(40, -18); g.lineTo(34, 22); g.closePath();
+  const cg = g.createLinearGradient(0, -30, 0, 22); cg.addColorStop(0, '#fff6b0'); cg.addColorStop(1, '#d08a00'); g.fillStyle = cg; g.fill();
+  g.lineWidth = 3; g.strokeStyle = '#5a3200'; g.stroke();
+  g.fillStyle = '#d0102a'; g.beginPath(); g.arc(0, 8, 5, 0, Math.PI * 2); g.fill(); g.fillStyle = '#1e64ff'; g.beginPath(); g.arc(-20, 10, 4, 0, Math.PI * 2); g.arc(20, 10, 4, 0, Math.PI * 2); g.fill();
+  g.restore();
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+  return (CAPE.mat = new THREE.MeshMatcapMaterial({ matcap, map: t, side: THREE.DoubleSide }));
+}
+function setCape(ape, on) {
+  if (!ape) return;
+  if (!on) { if (ape.cape) { ape.cape.mesh.parent?.remove(ape.cape.mesh); ape.cape.mesh.geometry.dispose(); ape.cape = null; CAPE.list.delete(ape); } return; }
+  if (ape.cape) return;
+  const f = capeFit(), spine = ape.bones && ape.bones.find(b => b.name === 'spine'); if (!f || !spine) return;
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(f.pos.slice(), 3)); geo.setAttribute('uv', new THREE.BufferAttribute(f.uv, 2)); geo.setIndex(f.idx); geo.computeVertexNormals();
+  const mesh = new THREE.Mesh(geo, capeMaterial()); mesh.frustumCulled = false; mesh.layers.set(APE_LAYER);
+  spine.add(mesh);
+  ape.cape = { mesh, swing: 0, prev: null, t: Math.random() * 10 };
+  CAPE.list.add(ape);
+}
+const capeTmp = { p: new V3(), v: new V3(), back: new V3(), q: new Q() };
+function updateCapes(dt) {
+  // yours: on when you're the owner and have it equipped; and the room's told (again after every rejoin)
+  const want = CAPE.on && OWNER.on && OWNER.role === 'owner';
+  if (localApe) setCape(localApe, want);
+  const key = net.open && myId ? myId + ':' + want : '';
+  if (key && key !== CAPE.sent) { CAPE.sent = key; net.send({ t: 'cape', on: want }); }
+  if (!net.open) CAPE.sent = '';
+  const f = CAPE.fit; if (!f) return;
+  dt = Math.min(Math.max(dt, 1e-3), 0.1);
+  for (const ape of CAPE.list) {
+    const C = ape.cape; if (!C || !ape.root.parent) { CAPE.list.delete(ape); continue; }
+    const spine = C.mesh.parent; if (!spine) continue;
+    spine.getWorldPosition(capeTmp.p);
+    if (!C.prev) C.prev = capeTmp.p.clone();
+    capeTmp.v.copy(capeTmp.p).sub(C.prev).divideScalar(dt); C.prev.copy(capeTmp.p);
+    if (capeTmp.v.lengthSq() > 400) capeTmp.v.set(0, 0, 0);   // (a teleport, not a run)
+    spine.getWorldQuaternion(capeTmp.q); capeTmp.back.copy(f.backL).normalize().applyQuaternion(capeTmp.q);
+    const fwd = -capeTmp.v.dot(capeTmp.back), fall = Math.max(0, -capeTmp.v.y);
+    const target = THREE.MathUtils.clamp(fwd * 0.16, -0.12, 0.9) + Math.min(0.5, fall * 0.06);
+    C.swing += (target - C.swing) * Math.min(1, dt * 4); C.t += dt;
+    const a = C.mesh.geometry.attributes.position, arr = a.array, base = f.pos, B = f.backL, U = f.upL;
+    const lift = Math.min(1.2, Math.max(0, C.swing));
+    for (let r = 0, k = 0; r <= f.ROWS; r++) {
+      const t = r / f.ROWS, out = C.swing * Math.pow(t, 1.5) * f.L * 0.55, up = f.L * t * (1 - Math.cos(lift * t)) * 0.5;
+      for (let c = 0; c <= f.COLS; c++, k += 3) {
+        const flap = Math.sin(C.t * 5 + c * 0.9 + r * 0.5) * f.W * 0.025 * t * (0.25 + Math.min(1, Math.abs(C.swing)));
+        const b = out + flap;
+        arr[k] = base[k] + B.x * b + U.x * up; arr[k + 1] = base[k + 1] + B.y * b + U.y * up; arr[k + 2] = base[k + 2] + B.z * b + U.z * up;
+      }
+    }
+    a.needsUpdate = true; C.mesh.geometry.computeVertexNormals();
+  }
+}
 class RemoteApe {
   constructor(info) {
     this.id = info.id; this.acc = info.acc || 0; this.name = info.name; this.color = info.color; this.muted = info.muted; this.level = info.lv || 1;
@@ -3875,7 +3993,7 @@ function unlockGhostTroll() {
   ModMenu.refresh();
   if (playing && !ModMenu.open) { $('chatPanel').hidden = true; $('chatToggle').setAttribute('aria-expanded', 'false'); $('chatInput').blur(); ModMenu.toggleOpen(); }
 }
-function ghostMenuOn(key) { return key === 'mechSuit' ? Wear.worn[6] === CAT.idOf('WebsimMechSuit') : key === 'ghostTint' ? GHOST_TROLL.tint : key === 'ghostBlack' ? GHOST_TROLL.blackGilla : key === 'ghost666' ? GHOST_TROLL.ghost666 : key === 'ghostWisps' ? GHOST_TROLL.wisps : key === 'ghostXray' ? GHOST_TROLL.xray : key === 'ghostDaisy' ? GHOST_TROLL.daisy : key === 'ghostRabbit' ? GHOST_TROLL.rabbitSong : !!MOD[key]; }
+function ghostMenuOn(key) { return key === 'royalCape' ? CAPE.on : key === 'mechSuit' ? Wear.worn[6] === CAT.idOf('WebsimMechSuit') : key === 'ghostTint' ? GHOST_TROLL.tint : key === 'ghostBlack' ? GHOST_TROLL.blackGilla : key === 'ghost666' ? GHOST_TROLL.ghost666 : key === 'ghostWisps' ? GHOST_TROLL.wisps : key === 'ghostXray' ? GHOST_TROLL.xray : key === 'ghostDaisy' ? GHOST_TROLL.daisy : key === 'ghostRabbit' ? GHOST_TROLL.rabbitSong : !!MOD[key]; }
 function ghostXrayApe(ape, on) {
   if (!ape) return;
   if (on) {
@@ -4122,6 +4240,7 @@ const ModMenu = {
     else if (key === 'mechSuit') toggleStoreMechSuit();
     else if (key === 'stabber') { MOD.stabber = !MOD.stabber; MOD.knife = MOD.stabber; }
     else if (key === 'knife') { const wasStabber = !!MOD.stabber; MOD.stabber = false; MOD.knife = wasStabber || !MOD.knife; }
+    else if (key === 'royalCape') { CAPE.on = !CAPE.on; store('gilla.royalCape', CAPE.on); Toast.show(1, 'ROYAL CAPE', CAPE.on ? 'EQUIPPED' : 'TAKEN OFF', false); }
     else if (key === 'thirdPerson') { if (renderer.xr.isPresenting) { Toast.show(1, 'THIRD PERSON', 'DESKTOP CAMERA ONLY', true); return; } MOD.thirdPerson = !MOD.thirdPerson; THIRD_PERSON_VIEW.ready = false; }
     else if (key === 'ghostTint') { GHOST_TROLL.tint = !GHOST_TROLL.tint; applyGhostTint(); }
     else if (key === 'ghostBlack') setGhostBlackGilla(!GHOST_TROLL.blackGilla);
@@ -7451,7 +7570,7 @@ function monkeyCarry(xr) {   // on a PC or a phone your hand would drag it along
 //       else goes through the server, which checks it's really the owner (or a knife's holder) first.
 const KNIFE = { inHand: -1, owner: false, traitor: false, map: [], myObj: null, seed: 0, round: -1, map_: -1, cutAt: new Map(), hitAt: new Map() };
 const OWNER = { on: false, tool: null, prev: {}, beam: null, tk: null, tkSent: 0, freezeT: 0, swingAt: 0, objs: {} };
-const OWNER_ITEMS = [['Ban Hammer', 'banHammer'], ['Kick Hammer', 'kickHammer'], ['Death Hammer', 'deathHammer'], ['Punch Players', 'opPunch'], ['Knife', 'knife'], ['Become Stabber', 'stabber'], ['Pistol', 'pistol'], ['Shotgun', 'shotgun'], ['Freeze Ray', 'freezeRay'], ['Telekinesis', 'telekinesis'], ['Disable Mod Menu', 'noModsGun'], ['Third Person', 'thirdPerson']];
+const OWNER_ITEMS = [['Ban Hammer', 'banHammer'], ['Kick Hammer', 'kickHammer'], ['Death Hammer', 'deathHammer'], ['Punch Players', 'opPunch'], ['Knife', 'knife'], ['Become Stabber', 'stabber'], ['Pistol', 'pistol'], ['Shotgun', 'shotgun'], ['Freeze Ray', 'freezeRay'], ['Telekinesis', 'telekinesis'], ['Disable Mod Menu', 'noModsGun'], ['Third Person', 'thirdPerson'], ['Royal Cape', 'royalCape']];
 const MOD_ITEMS = [['Ban Hammer (1 Day)', 'banHammer'], ['Kick Hammer', 'kickHammer'], ['Knife', 'knife'], ['Freeze Ray', 'freezeRay'], ['Disable Mod Menu', 'noModsGun']];   // a moderator's page
 const MODELER_ITEMS = [['Kick Hammer', 'kickHammer'], ['Knife', 'knife'], ['Freeze Ray', 'freezeRay']];   // a modeler's page
 function roleItems() { return OWNER.role === 'mod' ? MOD_ITEMS : OWNER.role === 'modeler' ? MODELER_ITEMS : OWNER_ITEMS; }
@@ -8399,6 +8518,7 @@ function traitorClick() { return false; }
 // ===== v46: the glue: each frame, each click, each message (the owner's tools, knives, TRAITOR)
 function updateV46(dt, xr) {
   ownerToolsExclusive();
+  try { updateCapes(dt); } catch (e) { console.warn('royal cape', e); }
   showToolModels(dt); updateKnives(dt); updateEvents(dt, xr); updateGuns(dt, xr);
   if (OWNER.role === 'owner' && !OWNER.gaveAll && META) { OWNER.gaveAll = true; const all = META.catalog.cosmetics.map(e => e.name).filter(n => !Coins.owned.has(n)); if (all.length) Coins.give(all); Wear.changed(); }   // the owner owns every cosmetic there is
   if (OWNER.toldDevice && TEXT) { OWNER.toldDevice = false; Toast.show(1, 'OWNER DEVICE', 'THIS DEVICE IS NOW ONE OF YOURS', false); }
@@ -11983,7 +12103,7 @@ const net = {
   hello() { this.send({ t: 'hello', name: profile.name, color: colorHex(), room: profile.room, lv: Level.Level, cos: Wear.list(), black: GHOST_TROLL.blackGilla, ghost666: GHOST_TROLL.ghost666 }); if (micStream) this.send({ t: 'mute', muted: micMuted }); },
   join() { this.manualOff = false; this.wantJoin = true; if (this.open) this.hello(); else this.connect(); },
 };
-function addPeer(info) { if (info.id === myId || remotes.has(info.id)) return; remotes.set(info.id, new RemoteApe(info)); remotes.get(info.id).morph = MORPH_LIST.includes(info.morph) ? info.morph : ''; remotes.get(info.id).inv = !!info.inv; remotes.get(info.id).giant = !!info.giant; remotes.get(info.id).mon = BTM_LIST.includes(info.mon) ? info.mon : 'Grinner'; if (GHOST_TROLL.xray || (TRIPOD.active && TRIPOD.player === myId)) ghostXrayApe(remotes.get(info.id).ape, true); if (info.ghost666) setGhost666Actor(info.id, true); peerFor(info.id); }
+function addPeer(info) { if (info.id === myId || remotes.has(info.id)) return; remotes.set(info.id, new RemoteApe(info)); if (info.cape) setCape(remotes.get(info.id).ape, true); remotes.get(info.id).morph = MORPH_LIST.includes(info.morph) ? info.morph : ''; remotes.get(info.id).inv = !!info.inv; remotes.get(info.id).giant = !!info.giant; remotes.get(info.id).mon = BTM_LIST.includes(info.mon) ? info.mon : 'Grinner'; if (GHOST_TROLL.xray || (TRIPOD.active && TRIPOD.player === myId)) ghostXrayApe(remotes.get(info.id).ape, true); if (info.ghost666) setGhost666Actor(info.id, true); peerFor(info.id); }
 function removePeer(id) { const r = remotes.get(id); if (r) { ghostXrayApe(r.ape, false); r.dispose(); } remotes.delete(id); setGhost666Actor(id, false); closePeer(id); }
 function onNet(m) {
   if (friendsNet(m)) return;
@@ -12014,6 +12134,7 @@ function onNet(m) {
     case 'ghost666Scare': if (m.id === myId) showFakeBan666(); break;
     case 'state': { const r = remotes.get(m.id); if (r) { const firstState = !r.have; r.setState(m.s); if (firstState) ModMenu.refresh?.(); if (m.s.tap && r.lastTap) for (const i of [0, 1]) if (m.s.tap[i] !== r.lastTap[i]) tapSound(r.hands[i].pos, 0.5); r.lastTap = m.s.tap; } break; }
     case 'chat': addChatMessage(m.id, m.name, m.text); break;
+    case 'cape': { const r = remotes.get(m.id); if (r) setCape(r.ape, !!m.on); break; }
     case 'ownerBringAll': teleportToExperiment9000(); Toast.show(1, 'OWNER TELEPORT', 'BROUGHT TO EXPERIMENT 9000', false); break;
     case 'tripodStart': setTripodMode(true, Number(m.player) || 0, m.line); break;
     case 'tripodStop': setTripodMode(false, 0); break;

@@ -40,7 +40,7 @@ function isBanned(conn, device) {
   return (device && bannedDevices.get(device)) || (conn.ip && bannedIps.get(conn.ip)) || '';
 }
 function publicPlayer(p) {
-  return { title: isOwner(p) ? 'OWNER' : '', id: p.id, name: p.name, color: p.color, lv: p.lv, cos: p.cos, muted: p.muted, morph: p.morph, inv: p.inv, giant: p.giant, mon: p.mon, black: !!p.black, ghost666: !!p.ghost666 };
+  return { title: isOwner(p) ? 'OWNER' : '', cape: isOwner(p) && !!p.cape, id: p.id, name: p.name, color: p.color, lv: p.lv, cos: p.cos, muted: p.muted, morph: p.morph, inv: p.inv, giant: p.giant, mon: p.mon, black: !!p.black, ghost666: !!p.ghost666 };
 }
 function roomPlayers(code, exceptConnId) {
   return [...players.values()].filter(p => p.room === code && p.connId !== exceptConnId);
@@ -403,6 +403,13 @@ export const room = {
       if (!isOwner(p) || !roomEvents.has(p.room)) return;
       roomEvents.delete(p.room);
       queuePublish(p.topic, { t: 'event', kind: '' });
+      return;
+    }
+    if (input.t === 'cape') {   // the owner's ROYAL CAPE: only the owner may wear it, and everyone sees it
+      const on = isOwner(p) && !!input.on;
+      if (on === !!p.cape) return;
+      p.cape = on;
+      queuePublish(p.topic, { t: 'cape', id: p.id, on }, { except: [conn.id] });
       return;
     }
     if (input.t === 'mods') {   // (the only part others see: RGB fur)
