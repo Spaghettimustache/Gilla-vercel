@@ -1,0 +1,10 @@
+{
+  "name": "gilla-server",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Gilla WebXR multiplayer game server (no dependencies)",
+  "main": "host.js",
+  "scripts": { "start": "node host.js" },
+  "engines": { "node": ">=20" }
+}

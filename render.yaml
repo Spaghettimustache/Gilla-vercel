@@ -1,0 +1,10 @@
+services:
+  - type: web
+    name: gilla-server
+    runtime: node
+    plan: free
+    rootDir: server
+    buildCommand: npm install
+    startCommand: node host.js
+    healthCheckPath: /health
+    autoDeploy: true
