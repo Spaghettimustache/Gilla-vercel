@@ -45,20 +45,15 @@
     wg.font = '700 24px Silkscreen, "Courier New", monospace';
     wg.fillStyle = '#001a33'; wg.fillText('ACTUAL GILLA 1', 129, 4);
     wg.fillStyle = grad(3, 26, 'rgb(170,240,255)', 'rgb(60,170,255)'); wg.fillText('ACTUAL GILLA 1', 128, 3);
-    wg.font = '700 9px Silkscreen, "Courier New", monospace';
-    wg.fillStyle = 'rgb(255,55,55)';
-    wg.fillText('if you see someone named "owner"', 128, 29);
-    wg.fillText('and dressed as nerd, thats a', 128, 39);
-    wg.fillText('official owner, NO FAKE OWNER!', 128, 49);
     wg.font = '400 8px Silkscreen, "Courier New", monospace';
-    wg.fillStyle = grad(32, 41, 'rgb(255,255,255)', 'rgb(225,225,235)'); wg.fillText(label, 128, 59);
+    wg.fillStyle = grad(32, 41, 'rgb(255,255,255)', 'rgb(225,225,235)'); wg.fillText(label, 128, 36);
     const bars = Math.round(fill * 30);
-    for (let i = 0; i < 30; i++) for (let r = 68; r < 73; r++) {
-      if (i < bars) { const t = (r - 47) / 4; wg.fillStyle = `rgb(${Math.round(170 - 110 * t)},${Math.round(240 - 70 * t)},255)`; }
+    for (let i = 0; i < 30; i++) for (let r = 45; r < 50; r++) {
+      if (i < bars) { const t = (r - 24) / 4; wg.fillStyle = `rgb(${Math.round(170 - 110 * t)},${Math.round(240 - 70 * t)},255)`; }
       else wg.fillStyle = 'rgb(28,36,52)';
       wg.fillRect(23 + i * 7, r, 6, 1);
     }
-    wg.fillStyle = bootNote ? 'rgb(255,214,120)' : 'rgb(140,138,145)'; wg.fillText(bootNote || 'v46  WEBXR', 128, 79);
+    wg.fillStyle = bootNote ? 'rgb(255,214,120)' : 'rgb(140,138,145)'; wg.fillText(bootNote || 'v46  WEBXR', 128, 56);
     g.globalAlpha = gain; g.imageSmoothingEnabled = false; g.drawImage(words, 0, 528, 576, 198); g.globalAlpha = 1;
   }
   let bootNote = '', t0 = performance.now(), last = t0, prog = 0, shown = 0, done = false, failed = false, state = 'loading', exitAt = -1, exitCb = null, introPlayed = false, readyCb = null;

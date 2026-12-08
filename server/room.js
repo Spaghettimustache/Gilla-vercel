@@ -458,6 +458,7 @@ export const room = {
       return;
     }
     if (!RELAY_TYPES.has(input.t)) return;
+    if (input.t === 'm32' && input.a === 'rgb') return;   // (RGB is the owner's, and only they see it)
     const relay = { ...input, from: p.id };
     if (JSON.stringify(relay).length > 45000) return;
     queuePublish(p.topic, relay, { except: [conn.id] });

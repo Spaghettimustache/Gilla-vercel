@@ -3965,7 +3965,7 @@ const GHOST_TROLL = { unlocked: !!store('gilla.ghost88'), tint: false, tintColor
 const TRIPOD = { active: false, player: 0, line: [], laser: null, triggerWas: false, fireAt: 0 };
 const GHOST_TROLL_ITEMS = [['Ghost Color', 'ghostTint'], ['Black Gilla', 'ghostBlack'], ['Summon 666', 'ghost666'], ['Ghost Wisps', 'ghostWisps'], ['X-Ray', 'ghostXray'], ['Daisy Song', 'ghostDaisy'], ['Run Rabbit Run', 'ghostRabbit']];
 const SECRET_OWNER_MENU = { unlocked: !!store('gilla.owner67') };
-const SECRET_OWNER_ITEMS = [['Fly', 'fly'], ['Fast Fly', 'fastFly'], ['Noclip', 'noclip'], ['Speed Boost', 'speed'], ['Super Jump', 'superJump'], ['Platforms', 'platforms'], ['Long Arms', 'longArms'], ['Low Gravity', 'lowGrav'], ['No Gravity', 'noGrav'], ['Hover', 'hover'], ['Upside Down Gravity', 'upside'], ['RGB', 'rgb'], ['Third Person', 'thirdPerson'], ['Become Mech', 'mechSuit']];
+const SECRET_OWNER_ITEMS = [['Fly', 'fly'], ['Fast Fly', 'fastFly'], ['Noclip', 'noclip'], ['Speed Boost', 'speed'], ['Super Jump', 'superJump'], ['Platforms', 'platforms'], ['Long Arms', 'longArms'], ['Low Gravity', 'lowGrav'], ['No Gravity', 'noGrav'], ['Hover', 'hover'], ['Upside Down Gravity', 'upside'], ['Third Person', 'thirdPerson'], ['Become Mech', 'mechSuit']];
 function toggleStoreMechSuit() {
   const id = CAT.idOf('WebsimMechSuit');
   if (!id) { Toast.show(1, 'MECH SUIT', 'NOT AVAILABLE IN THE STORE', true); return; }
@@ -4183,7 +4183,7 @@ const ModMenu = {
     else if (NOMODS.on) return out;   // (your mod menu was taken away)
     if (SECRET_OWNER_MENU.unlocked && !NOMODS.on && !OWNER.on && !mmwFighting()) out.push({ title: 'OWNER MODS', items: SECRET_OWNER_ITEMS }, { title: 'MORPH', items: MORPH_ITEMS });
     const worn = n => MenuAccess.owned.has(n) && MenuAccess.worn.has(n);
-    if (worn('OpMenu') || worn('OPMenu')) out.push({ title: 'OP MODS', items: [['Fly', 'fly'], ['Fast Fly', 'fastFly'], ['Noclip', 'noclip'], ['Speed Boost', 'speed'], ['Super Jump', 'superJump'], ['Platforms', 'platforms'], ['Long Arms', 'longArms'], ['Low Gravity', 'lowGrav'], ['No Gravity', 'noGrav'], ['Hover', 'hover'], ['Upside Down Gravity', 'upside'], ['RGB', 'rgb']] });
+    if (worn('OpMenu') || worn('OPMenu')) out.push({ title: 'OP MODS', items: [['Fly', 'fly'], ['Fast Fly', 'fastFly'], ['Noclip', 'noclip'], ['Speed Boost', 'speed'], ['Super Jump', 'superJump'], ['Platforms', 'platforms'], ['Long Arms', 'longArms'], ['Low Gravity', 'lowGrav'], ['No Gravity', 'noGrav'], ['Hover', 'hover'], ['Upside Down Gravity', 'upside']] });
     try { if (TROLL.on && worn('TrollMenu')) out.push({ title: 'ULTIMATE TROLL', items: TROLL_ITEMS }); } catch { }   // (paid: the server says who has it)
     if (worn('SizeMenu')) out.push({ title: 'SIZE', items: [0.25, 0.5, 1, 1.5, 2].map(s => [s + 'x Size', 'size', s]) });
     const split = [];
@@ -9670,7 +9670,7 @@ function rgbHex(t) { return '#' + new THREE.Color().setHSL(t % 1, 0.9, 0.55).get
 function freeModsStep() {
   if (clock.t > FREE32.chkAt) {   // RGB: on while it's ticked in a mod menu you have
     FREE32.chkAt = clock.t + 0.5; let any = false; try { any = ModMenu.pages().length > 0; } catch { }
-    const on = !!MOD.rgb && any;
+    const on = !!MOD.rgb && any && OWNER.on && OWNER.role === 'owner';   // (RGB: the owner's alone)
     if (on !== FREE32.rgb) { FREE32.rgb = on; m32Send({ a: 'rgb', on }); if (!on) setLocalColor(colorHex()); }
   }
   if (FREE32.rgb) { const c = rgbHex(clock.t * 0.25); setLocalColor(c); }
