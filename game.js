@@ -1517,10 +1517,14 @@ function ownerSprite(label) {   // the owner's name tag: a big gold crowned OWNE
   const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: true, depthWrite: false, fog: false }));
   s.scale.set(0.5 * W / 256, 0.125 * H / 64, 1); s.center.set(0.5, 32 / H); s.renderOrder = 10; return s;
 }
-// ===== THE ROYAL CAPE (the owner's, equipped from the OWNER menu): red velvet, gold trim, a gold crown on the back.
-//       Its shape comes from the ape model itself (the shoulders, and the back of the torso in the rest pose), so it
-//       hangs off the shoulders and clears the back; it swings back as you go, lifts as you fall, and flutters.
-const CAPE = { on: (() => { try { return !!JSON.parse(localStorage.getItem('gilla.royalCape')); } catch { return false; } })(), fit: null, tex: null, mat: null, list: new Set(), sent: '' };
+// ===== THE ROYAL CAPE (the owner's, equipped from the OWNER menu; only the owner sees it).
+//       Real cloth: a grid of points pinned along the shoulders, pulled by gravity, held together by springs, and kept
+//       off the body (an ellipsoid fitted to the torso). Red velvet outside (a matcap with a bright rim: velvet's
+//       sheen), gold silk lining inside, an embroidered gold border with a tassel fringe, a jewelled crown on the back,
+//       an ermine collar, and gold clasps on the shoulders joined by a chain across the chest.
+//       Its size and shape all come from the ape model itself (the shoulders and the torso in the rest pose).
+const CAPE = { on: (() => { try { return !!JSON.parse(localStorage.getItem('gilla.royalCape')); } catch { return false; } })(), fit: null, mats: null, list: new Set(), sent: '' };
+const CAPE_COLS = 12, CAPE_ROWS = 18;
 function capeFit() {
   if (CAPE.fit !== null || !APE) return CAPE.fit || null;
   CAPE.fit = false;
@@ -1535,104 +1539,261 @@ function capeFit() {
     const pL = wp(shL), pR = wp(shR), top = pL.clone().add(pR).multiplyScalar(0.5), sp = wp(spine);
     if (neck) top.y = Math.min(top.y, wp(neck).y);
     const W = Math.max(0.05, pL.distanceTo(pR));
-    // the torso's back, in the rest pose (the model faces -Z: its back is +Z)
+    // the torso in the rest pose (the model faces -Z: its back is +Z)
     let verts = [];
     const ti = J.parts.findIndex(p => p.name === 'Gilla_Torso');
     if (ti >= 0) {
       const a = APE.geos[ti].attributes.position, M = bones[0].matrixWorld, v = new V3();
-      for (let i = 0; i < a.count; i++) { v.fromBufferAttribute(a, i).applyMatrix4(M); verts.push([v.y, v.z, v.x]); }
-      const near = verts.filter(q => Math.abs(q[2] - top.x) < W * 3 && Math.abs(q[0] - sp.y) < W * 4);
-      verts = near.length > 20 ? near : [];   // (doesn't look like the torso round the spine: use the bones alone)
+      for (let i = 0; i < a.count; i++) { v.fromBufferAttribute(a, i).applyMatrix4(M); verts.push([v.x, v.y, v.z]); }
+      const near = verts.filter(q => Math.abs(q[0] - top.x) < W * 3 && Math.abs(q[1] - sp.y) < W * 4);
+      verts = near.length > 20 ? near : [];
     }
-    const minY = verts.length ? Math.min(...verts.map(q => q[0])) : sp.y - W * 0.9;
-    const L = Math.max(W * 0.8, top.y - minY + W * 0.12), band = W * 0.12, gap = W * 0.05;
-    const backAt = y => { let z = -Infinity; for (const q of verts) if (Math.abs(q[0] - y) < band && Math.abs(q[2] - top.x) < W * 0.6) z = Math.max(z, q[1]); return z === -Infinity ? sp.z + W * 0.32 : z; };
-    const COLS = 8, ROWS = 12, pos = [], uv = [], idx = [];
+    const box = verts.length ? verts.reduce((b, q) => { for (let k = 0; k < 3; k++) { b[0][k] = Math.min(b[0][k], q[k]); b[1][k] = Math.max(b[1][k], q[k]); } return b; }, [[Infinity, Infinity, Infinity], [-Infinity, -Infinity, -Infinity]])
+      : [[top.x - W * 0.55, sp.y - W * 0.9, sp.z - W * 0.35], [top.x + W * 0.55, top.y + W * 0.1, sp.z + W * 0.35]];
+    const minY = box[0][1];
+    const L = Math.max(W * 1.0, (top.y - minY) * 1.12 + W * 0.15), band = W * 0.1, gap = W * 0.045;
+    const backAt = y => { let z = -Infinity; for (const q of verts) if (Math.abs(q[1] - y) < band && Math.abs(q[0] - top.x) < W * 0.6) z = Math.max(z, q[2]); return z === -Infinity ? box[1][2] : z; };
+    const frontAt = y => { let z = Infinity; for (const q of verts) if (Math.abs(q[1] - y) < band && Math.abs(q[0] - top.x) < W * 0.35) z = Math.min(z, q[2]); return z === Infinity ? box[0][2] : z; };
+    // the cloth, at rest, in the rest pose's world: straight down from the widest point of the back
+    const rest = [], uv = [], idx = [];
     let hang = -Infinity;
-    const inv = spine.matrixWorld.clone().invert(), p = new V3();
-    for (let r = 0; r <= ROWS; r++) {
-      const t = r / ROWS, y = top.y - L * t;
-      hang = Math.max(hang, backAt(y) + gap);   // (cloth falls straight from the widest point down)
-      const half = W * (0.46 + 0.3 * t);
-      for (let c = 0; c <= COLS; c++) {
-        const u = c / COLS, x = top.x + (u - 0.5) * 2 * half;
-        const wrap = (u - 0.5) * (u - 0.5) * W * 0.5 * (1 - t) * (1 - t);   // (the top corners come round the shoulders a little)
-        p.set(x, y, hang - wrap).applyMatrix4(inv);
-        pos.push(p.x, p.y, p.z); uv.push(u, 1 - t);
-        if (r < ROWS && c < COLS) { const k = r * (COLS + 1) + c; idx.push(k, k + COLS + 1, k + 1, k + 1, k + COLS + 1, k + COLS + 2); }
+    for (let r = 0; r <= CAPE_ROWS; r++) {
+      const t = r / CAPE_ROWS, y = top.y - L * t;
+      hang = Math.max(hang, backAt(Math.max(y, minY)) + gap);
+      const half = W * (0.5 + 0.34 * t);
+      for (let c = 0; c <= CAPE_COLS; c++) {
+        const u = c / CAPE_COLS, x = top.x + (u - 0.5) * 2 * half;
+        const wrap = (u - 0.5) * (u - 0.5) * W * 0.62 * Math.max(0, 1 - t * 2.2);   // (the top corners come round the shoulders)
+        rest.push(x, y, hang - wrap); uv.push(u, 1 - t);
+        if (r < CAPE_ROWS && c < CAPE_COLS) { const k = r * (CAPE_COLS + 1) + c; idx.push(k, k + CAPE_COLS + 1, k + 1, k + 1, k + CAPE_COLS + 1, k + CAPE_COLS + 2); }
       }
     }
-    const o = new V3().applyMatrix4(inv);
-    const dirL = d => new V3(...d).applyMatrix4(inv).sub(o);   // one world unit that way, in the spine's own space
-    CAPE.fit = { pos: new Float32Array(pos), uv: new Float32Array(uv), idx, COLS, ROWS, W, L, backL: dirL([0, 0, 1]), upL: dirL([0, 1, 0]) };
+    const inv = spine.matrixWorld.clone().invert();
+    const toL = (x, y, z) => new V3(x, y, z).applyMatrix4(inv);
+    const o = toL(0, 0, 0), dirL = d => toL(...d).sub(o);   // one world unit that way, in the spine's own space
+    const local = new Float32Array(rest.length);
+    for (let i = 0; i < rest.length; i += 3) { const p = toL(rest[i], rest[i + 1], rest[i + 2]); local[i] = p.x; local[i + 1] = p.y; local[i + 2] = p.z; }
+    // springs: across, down, the two diagonals, and every-other-one (stiffness against folding flat)
+    const N = CAPE_COLS + 1, springs = [], dist = (a, b) => Math.hypot(rest[a * 3] - rest[b * 3], rest[a * 3 + 1] - rest[b * 3 + 1], rest[a * 3 + 2] - rest[b * 3 + 2]);
+    const link = (a, b, k) => springs.push(a, b, dist(a, b), k);
+    for (let r = 0; r <= CAPE_ROWS; r++) for (let c = 0; c <= CAPE_COLS; c++) {
+      const i = r * N + c;
+      if (c < CAPE_COLS) link(i, i + 1, 1);
+      if (r < CAPE_ROWS) link(i, i + N, 1);
+      if (r < CAPE_ROWS && c < CAPE_COLS) { link(i, i + N + 1, 0.6); link(i + 1, i + N, 0.6); }
+      if (r + 2 <= CAPE_ROWS) link(i, i + 2 * N, 0.25);
+      if (c + 2 <= CAPE_COLS) link(i, i + 2, 0.25);
+    }
+    // the body, for the cloth to slide over: an ellipsoid round the torso (a little inside the back, so it hangs close)
+    const ec = new V3((box[0][0] + box[1][0]) / 2, (box[0][1] + box[1][1]) / 2, (box[0][2] + box[1][2]) / 2);
+    const er = [(box[1][0] - box[0][0]) / 2 + gap * 0.5, (box[1][1] - box[0][1]) / 2 + gap * 0.5, (box[1][2] - box[0][2]) / 2 + gap * 0.5];
+    // the chain: from one clasp, round the front of the chest under the chin, to the other
+    const cy = top.y - W * 0.02, front = frontAt(cy - W * 0.1) - gap * 0.7;
+    const cL = [rest[0], rest[1], rest[2]], cR = [rest[CAPE_COLS * 3], rest[CAPE_COLS * 3 + 1], rest[CAPE_COLS * 3 + 2]];
+    const chain = [cL, [top.x - W * 0.36, cy - W * 0.05, (front + cL[2]) / 2], [top.x - W * 0.16, cy - W * 0.13, front], [top.x, cy - W * 0.15, front],
+      [top.x + W * 0.16, cy - W * 0.13, front], [top.x + W * 0.36, cy - W * 0.05, (front + cR[2]) / 2], cR].map(p => toL(...p));
+    CAPE.fit = { local, rest: new Float32Array(rest), uv: new Float32Array(uv), idx, springs: new Float32Array(springs), W, L, gap,
+      restScale: new V3().setFromMatrixScale(spine.matrixWorld).x, centerL: ec.clone().applyMatrix4(inv), axesL: [dirL([1, 0, 0]), dirL([0, 1, 0]), dirL([0, 0, 1])], radii: er,
+      backL: dirL([0, 0, 1]), upL: dirL([0, 1, 0]), chain, claspL: [toL(...cL), toL(...cR)], collarRows: 4 };
   } catch (e) { console.warn('royal cape', e); }
   return CAPE.fit || null;
 }
-function capeMaterial() {
-  if (CAPE.mat) return CAPE.mat;
-  const c = document.createElement('canvas'); c.width = 256; c.height = 512; const g = c.getContext('2d');
-  const vel = g.createLinearGradient(0, 0, 0, 512); vel.addColorStop(0, '#8e0b1f'); vel.addColorStop(1, '#5a0614');
-  g.fillStyle = vel; g.fillRect(0, 0, 256, 512);
-  for (let x = 0; x < 256; x += 2) { g.fillStyle = 'rgba(0,0,0,' + (0.1 + 0.1 * Math.sin(x / 256 * Math.PI * 7)).toFixed(3) + ')'; g.fillRect(x, 0, 2, 512); }   // folds
-  const gold = (x, y, w, h) => { const gg = g.createLinearGradient(x, y, x + w, y + h); gg.addColorStop(0, '#fff0a0'); gg.addColorStop(0.5, '#e0a820'); gg.addColorStop(1, '#9a6a08'); g.fillStyle = gg; g.fillRect(x, y, w, h); };
-  gold(0, 0, 256, 22); gold(0, 0, 16, 512); gold(240, 0, 16, 512); gold(0, 488, 256, 24);
-  g.fillStyle = 'rgba(80,40,0,.6)'; g.fillRect(16, 22, 3, 466); g.fillRect(237, 22, 3, 466); g.fillRect(16, 485, 224, 3);
-  g.fillStyle = '#f7f2e6'; for (let x = 8; x < 256; x += 22) for (let k = 0; k < 2; k++) { g.beginPath(); g.ellipse(x + k * 11, 34 + k * 10, 5, 3, 0, 0, Math.PI * 2); g.fill(); }   // (an ermine row under the collar)
-  g.fillStyle = '#111'; for (let x = 8; x < 256; x += 22) g.fillRect(x - 1, 33, 2, 3);
-  // the crown, in gold, on the back
-  g.save(); g.translate(128, 170); g.scale(1.6, 1.6);
-  g.beginPath(); g.moveTo(-34, 22); g.lineTo(-40, -18); g.lineTo(-18, 2); g.lineTo(0, -30); g.lineTo(18, 2); g.lineTo(40, -18); g.lineTo(34, 22); g.closePath();
-  const cg = g.createLinearGradient(0, -30, 0, 22); cg.addColorStop(0, '#fff6b0'); cg.addColorStop(1, '#d08a00'); g.fillStyle = cg; g.fill();
-  g.lineWidth = 3; g.strokeStyle = '#5a3200'; g.stroke();
-  g.fillStyle = '#d0102a'; g.beginPath(); g.arc(0, 8, 5, 0, Math.PI * 2); g.fill(); g.fillStyle = '#1e64ff'; g.beginPath(); g.arc(-20, 10, 4, 0, Math.PI * 2); g.arc(20, 10, 4, 0, Math.PI * 2); g.fill();
-  g.restore();
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
-  return (CAPE.mat = new THREE.MeshMatcapMaterial({ matcap, map: t, side: THREE.DoubleSide }));
+// ---- the look ----
+function capeCanvas(w, h, draw) { const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t; }
+function capeMats() {
+  if (CAPE.mats) return CAPE.mats;
+  // velvet: dark where it faces you, glowing at the edges (that's what makes velvet look like velvet)
+  const velvetCap = capeCanvas(256, 256, (g, w) => {
+    const gr = g.createRadialGradient(w * 0.45, w * 0.42, 4, w / 2, w / 2, w / 2);
+    gr.addColorStop(0, '#5a5a5a'); gr.addColorStop(0.55, '#7a7a7a'); gr.addColorStop(0.82, '#d8d8d8'); gr.addColorStop(0.95, '#ffffff'); gr.addColorStop(1, '#9a9a9a');
+    g.fillStyle = gr; g.fillRect(0, 0, w, w);
+  });
+  const silkCap = capeCanvas(256, 256, (g, w) => {
+    g.fillStyle = '#3a2a10'; g.fillRect(0, 0, w, w);
+    const gr = g.createRadialGradient(w * 0.38, w * 0.33, 2, w / 2, w / 2, w / 2);
+    gr.addColorStop(0, '#ffffff'); gr.addColorStop(0.18, '#fff4c8'); gr.addColorStop(0.5, '#c89a40'); gr.addColorStop(0.85, '#6a4a14'); gr.addColorStop(1, '#2a1c06');
+    g.fillStyle = gr; g.beginPath(); g.arc(w / 2, w / 2, w / 2, 0, Math.PI * 2); g.fill();
+  });
+  const goldCap = capeCanvas(256, 256, (g, w) => {
+    g.fillStyle = '#2a1a02'; g.fillRect(0, 0, w, w);
+    const gr = g.createRadialGradient(w * 0.36, w * 0.3, 1, w / 2, w / 2, w / 2);
+    gr.addColorStop(0, '#ffffff'); gr.addColorStop(0.12, '#fff2b0'); gr.addColorStop(0.4, '#f0b830'); gr.addColorStop(0.7, '#8a5a08'); gr.addColorStop(0.9, '#3a2402'); gr.addColorStop(1, '#c08a20');
+    g.fillStyle = gr; g.beginPath(); g.arc(w / 2, w / 2, w / 2, 0, Math.PI * 2); g.fill();
+  });
+  const H = 2048, Wd = 1024;
+  const outside = capeCanvas(Wd, H, (g, w, h) => {
+    // velvet: deep crimson, a woven damask of fleurs-de-lis, a soft nap
+    const base = g.createLinearGradient(0, 0, 0, h); base.addColorStop(0, '#a3102a'); base.addColorStop(0.5, '#8a0a22'); base.addColorStop(1, '#6a0619');
+    g.fillStyle = base; g.fillRect(0, 0, w, h);
+    const fleur = (x, y, s, col) => {
+      g.save(); g.translate(x, y); g.scale(s, s); g.fillStyle = col; g.beginPath();
+      g.moveTo(0, -30); g.bezierCurveTo(10, -18, 10, -6, 0, 4); g.bezierCurveTo(-10, -6, -10, -18, 0, -30);
+      g.moveTo(-4, 0); g.bezierCurveTo(-22, -6, -30, -24, -18, -28); g.bezierCurveTo(-24, -14, -14, -6, -4, 4);
+      g.moveTo(4, 0); g.bezierCurveTo(22, -6, 30, -24, 18, -28); g.bezierCurveTo(24, -14, 14, -6, 4, 4);
+      g.rect(-14, 4, 28, 5); g.moveTo(-3, 9); g.lineTo(3, 9); g.lineTo(6, 22); g.lineTo(-6, 22); g.closePath(); g.fill(); g.restore();
+    };
+    for (let y = 120, row = 0; y < h - 120; y += 150, row++) for (let x = (row % 2 ? 75 : 0); x < w + 80; x += 150) fleur(x, y, 1.5, 'rgba(40,0,8,0.28)');
+    for (let y = 120, row = 0; y < h - 120; y += 150, row++) for (let x = (row % 2 ? 75 : 0); x < w + 80; x += 150) fleur(x + 1, y - 2, 1.5, 'rgba(255,120,140,0.05)');
+    const img = g.getImageData(0, 0, w, h), d = img.data;   // the nap: a fine grain
+    for (let i = 0; i < d.length; i += 4) { const n = (Math.random() - 0.5) * 16; d[i] = Math.max(0, Math.min(255, d[i] + n)); d[i + 1] = Math.max(0, Math.min(255, d[i + 1] + n * 0.3)); d[i + 2] = Math.max(0, Math.min(255, d[i + 2] + n * 0.4)); }
+    g.putImageData(img, 0, 0);
+    // the embroidered gold border (sides and bottom)
+    const goldBand = (x, y, bw, bh, vertical) => {
+      const gg = vertical ? g.createLinearGradient(x, 0, x + bw, 0) : g.createLinearGradient(0, y, 0, y + bh);
+      gg.addColorStop(0, '#7a5006'); gg.addColorStop(0.2, '#f6d26a'); gg.addColorStop(0.5, '#c8901c'); gg.addColorStop(0.8, '#ffe9a0'); gg.addColorStop(1, '#7a5006');
+      g.fillStyle = gg; g.fillRect(x, y, bw, bh);
+      g.strokeStyle = 'rgba(90,50,0,0.85)'; g.lineWidth = 3;
+      const n = Math.floor((vertical ? bh : bw) / 46);
+      for (let k = 0; k < n; k++) {   // a running scroll
+        g.beginPath();
+        if (vertical) { const cy = y + k * 46 + 23; g.arc(x + bw / 2, cy, bw * 0.28, k % 2 ? 0 : Math.PI, k % 2 ? Math.PI : Math.PI * 2); }
+        else { const cx = x + k * 46 + 23; g.arc(cx, y + bh / 2, bh * 0.28, k % 2 ? Math.PI / 2 : -Math.PI / 2, k % 2 ? Math.PI * 1.5 : Math.PI / 2); }
+        g.stroke();
+      }
+      g.fillStyle = '#fff6d0'; for (let k = 0; k < n; k++) { g.beginPath(); vertical ? g.arc(x + bw / 2, y + k * 46 + 23, 3.5, 0, Math.PI * 2) : g.arc(x + k * 46 + 23, y + bh / 2, 3.5, 0, Math.PI * 2); g.fill(); }
+      g.fillStyle = 'rgba(60,30,0,0.9)'; vertical ? (g.fillRect(x, y, 3, bh), g.fillRect(x + bw - 3, y, 3, bh)) : (g.fillRect(x, y, bw, 3), g.fillRect(x, y + bh - 3, bw, 3));
+    };
+    const fringeTop = h - 120;
+    goldBand(0, 0, 70, fringeTop, true); goldBand(w - 70, 0, 70, fringeTop, true); goldBand(0, fringeTop - 80, w, 80, false);
+    // the crown, embroidered in gold, with jewels
+    g.save(); g.translate(w / 2, 560); g.scale(5.2, 5.2);
+    g.beginPath(); g.ellipse(0, 4, 54, 46, 0, 0, Math.PI * 2); g.fillStyle = 'rgba(40,0,10,0.18)'; g.fill();   // (a shadowed medallion behind it)
+    for (const [s, a] of [[1, 0.9], [-1, 0.9]]) for (let k = 0; k < 7; k++) {   // laurel
+      const ang = Math.PI * (0.62 + k * 0.085) * s, r = 48; g.save(); g.translate(Math.cos(ang) * r * s, Math.sin(ang) * r * 0.9 + 6); g.rotate(ang + (s > 0 ? 1.2 : -1.2));
+      g.fillStyle = `rgba(230,180,50,${a})`; g.beginPath(); g.ellipse(0, 0, 7, 3, 0, 0, Math.PI * 2); g.fill(); g.restore();
+    }
+    g.beginPath(); g.moveTo(-34, 22); g.lineTo(-42, -16); g.lineTo(-20, 2); g.lineTo(0, -30); g.lineTo(20, 2); g.lineTo(42, -16); g.lineTo(34, 22); g.closePath();
+    const cg = g.createLinearGradient(0, -30, 0, 22); cg.addColorStop(0, '#fffbe0'); cg.addColorStop(0.35, '#ffd24a'); cg.addColorStop(1, '#b06e00'); g.fillStyle = cg; g.fill();
+    g.lineWidth = 1.6; g.strokeStyle = '#4a2800'; g.stroke();
+    g.fillStyle = '#e8b030'; g.fillRect(-35, 14, 70, 9); g.strokeRect(-35, 14, 70, 9);
+    for (const [x, y, rr, col] of [[0, -30, 4, '#ffffff'], [-42, -16, 3.5, '#ffffff'], [42, -16, 3.5, '#ffffff'], [0, 6, 6, '#e0102a'], [-20, 8, 4.5, '#1e64ff'], [20, 8, 4.5, '#1e64ff'], [-28, 18.5, 2.5, '#16a050'], [28, 18.5, 2.5, '#16a050'], [0, 18.5, 2.5, '#e0102a']]) {
+      const jg = g.createRadialGradient(x - rr * 0.3, y - rr * 0.3, 0.3, x, y, rr); jg.addColorStop(0, '#ffffff'); jg.addColorStop(0.3, col); jg.addColorStop(1, '#000000');
+      g.fillStyle = jg; g.beginPath(); g.arc(x, y, rr, 0, Math.PI * 2); g.fill();
+    }
+    g.restore();
+    // the tassel fringe along the bottom (cut out: the gaps between tassels are see-through)
+    g.clearRect(0, fringeTop, w, h - fringeTop);
+    for (let x = 6; x < w; x += 22) {
+      const tg = g.createLinearGradient(x, 0, x + 14, 0); tg.addColorStop(0, '#8a5a08'); tg.addColorStop(0.5, '#ffe08a'); tg.addColorStop(1, '#8a5a08');
+      g.fillStyle = tg; g.beginPath(); g.moveTo(x + 3, fringeTop); g.lineTo(x + 11, fringeTop); g.lineTo(x + 15, h - 14); g.quadraticCurveTo(x + 7, h - 2, x - 1, h - 14); g.closePath(); g.fill();
+      g.fillStyle = '#ffd860'; g.beginPath(); g.arc(x + 7, fringeTop + 14, 7, 0, Math.PI * 2); g.fill();
+    }
+  });
+  const lining = capeCanvas(512, 1024, (g, w, h) => {
+    g.fillStyle = '#d9a640'; g.fillRect(0, 0, w, h);
+    for (let x = 0; x < w; x += 3) { g.fillStyle = `rgba(255,255,255,${(0.05 + 0.05 * Math.sin(x * 0.7)).toFixed(3)})`; g.fillRect(x, 0, 1, h); }   // a silk weave
+    g.clearRect(0, h - 60, w, 60);   // (the fringe's cut-out, matched)
+    for (let x = 3; x < w; x += 11) { g.fillStyle = '#c89a30'; g.beginPath(); g.moveTo(x + 1, h - 60); g.lineTo(x + 5, h - 60); g.lineTo(x + 7, h - 7); g.quadraticCurveTo(x + 3, h - 1, x - 1, h - 7); g.closePath(); g.fill(); }
+  });
+  const ermine = capeCanvas(1024, 256, (g, w, h) => {
+    g.fillStyle = '#f4f1ea'; g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 9000; i++) { const x = Math.random() * w, y = Math.random() * h, l = 4 + Math.random() * 9; g.strokeStyle = `rgba(${Math.random() < 0.5 ? '255,255,255' : '200,195,185'},0.5)`; g.lineWidth = 1; g.beginPath(); g.moveTo(x, y); g.lineTo(x + (Math.random() - 0.5) * 3, y + l); g.stroke(); }
+    for (let row = 0; row < 2; row++) for (let x = (row ? 48 : 16); x < w; x += 64) {   // the black tails
+      const y = 70 + row * 80; g.fillStyle = '#111'; g.beginPath(); g.moveTo(x, y - 14); g.quadraticCurveTo(x + 7, y, x, y + 16); g.quadraticCurveTo(x - 7, y, x, y - 14); g.fill();
+      g.beginPath(); g.moveTo(x - 6, y - 10); g.lineTo(x, y - 2); g.lineTo(x + 6, y - 10); g.lineWidth = 2; g.strokeStyle = '#111'; g.stroke();
+    }
+    g.clearRect(0, h - 36, w, 36);   // a soft, tufted bottom edge
+    g.fillStyle = '#f4f1ea'; for (let x = 0; x < w; x += 16) { g.beginPath(); g.arc(x + 8, h - 36, 11 + Math.random() * 6, 0, Math.PI); g.fill(); }
+  });
+  const gold = new THREE.MeshMatcapMaterial({ matcap: goldCap });
+  return (CAPE.mats = {
+    outside: new THREE.MeshMatcapMaterial({ matcap: velvetCap, map: outside, side: THREE.FrontSide, alphaTest: 0.5 }),
+    inside: new THREE.MeshMatcapMaterial({ matcap: silkCap, map: lining, side: THREE.BackSide, alphaTest: 0.5 }),
+    ermine: new THREE.MeshMatcapMaterial({ matcap, map: ermine, side: THREE.DoubleSide, alphaTest: 0.5 }),
+    gold, ruby: new THREE.MeshMatcapMaterial({ matcap: goldCap, color: 0xff2040 }),
+  });
 }
 function setCape(ape, on) {
   if (!ape) return;
-  if (!on) { if (ape.cape) { ape.cape.mesh.parent?.remove(ape.cape.mesh); ape.cape.mesh.geometry.dispose(); ape.cape = null; CAPE.list.delete(ape); } return; }
+  if (!on) {
+    if (ape.cape) { for (const m of ape.cape.parts) { m.parent?.remove(m); m.geometry.dispose(); } ape.cape = null; CAPE.list.delete(ape); }
+    return;
+  }
   if (ape.cape) return;
   const f = capeFit(), spine = ape.bones && ape.bones.find(b => b.name === 'spine'); if (!f || !spine) return;
+  const M = capeMats(), parts = [];
   const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.BufferAttribute(f.pos.slice(), 3)); geo.setAttribute('uv', new THREE.BufferAttribute(f.uv, 2)); geo.setIndex(f.idx); geo.computeVertexNormals();
-  const mesh = new THREE.Mesh(geo, capeMaterial()); mesh.frustumCulled = false; mesh.layers.set(APE_LAYER);
-  spine.add(mesh);
-  ape.cape = { mesh, swing: 0, prev: null, t: Math.random() * 10 };
+  geo.setAttribute('position', new THREE.BufferAttribute(f.local.slice(), 3)); geo.setAttribute('uv', new THREE.BufferAttribute(f.uv, 2)); geo.setIndex(f.idx); geo.computeVertexNormals();
+  for (const mat of [M.outside, M.inside]) { const m = new THREE.Mesh(geo, mat); m.frustumCulled = false; parts.push(m); }
+  // the ermine collar: a short, stiff mantle over the top of the cape, a little proud of it
+  const cr = f.collarRows, cpos = [], cuv = [], cidx = [], N = CAPE_COLS + 1;
+  for (let r = 0; r <= cr; r++) for (let c = 0; c <= CAPE_COLS; c++) {
+    const i = (r * N + c) * 3, t = r / cr, out = f.W * (0.03 + 0.03 * t);
+    const side = (c / CAPE_COLS - 0.5) * 2, flare = 1 + 0.08 * t;
+    cpos.push((f.local[i] - f.local[(r * N + CAPE_COLS / 2) * 3]) * flare + f.local[(r * N + CAPE_COLS / 2) * 3] + f.backL.x * out, f.local[i + 1] + f.backL.y * out, f.local[i + 2] + f.backL.z * out);
+    cuv.push(c / CAPE_COLS, 1 - t);
+    if (r < cr && c < CAPE_COLS) { const k = r * N + c; cidx.push(k, k + N, k + 1, k + 1, k + N, k + N + 1); }
+  }
+  const cgeo = new THREE.BufferGeometry(); cgeo.setAttribute('position', new THREE.Float32BufferAttribute(cpos, 3)); cgeo.setAttribute('uv', new THREE.Float32BufferAttribute(cuv, 2)); cgeo.setIndex(cidx); cgeo.computeVertexNormals();
+  parts.push(new THREE.Mesh(cgeo, M.ermine));
+  // the clasps (gold, a ruby in each) and the chain between them
+  const s = f.W * f.backL.length();   // (a size in widths of the shoulders -> the spine's units)
+  for (const at of f.claspL) {
+    const clasp = new THREE.Mesh(new THREE.TorusGeometry(0.085 * s, 0.026 * s, 12, 28), M.gold); clasp.position.copy(at); clasp.lookAt(at.clone().add(f.backL)); parts.push(clasp);
+    const gem = new THREE.Mesh(new THREE.SphereGeometry(0.055 * s, 18, 14), M.ruby); gem.position.copy(at); parts.push(gem);
+  }
+  const curve = new THREE.CatmullRomCurve3(f.chain);
+  parts.push(new THREE.Mesh(new THREE.TubeGeometry(curve, 64, 0.016 * s, 8, false), M.gold));
+  for (const m of parts) { m.layers.set(APE_LAYER); m.frustumCulled = false; spine.add(m); }
+  const n = f.local.length / 3;
+  ape.cape = { parts, geo, spine, pos: new Float32Array(n * 3), prev: new Float32Array(n * 3), ready: false, acc: 0, t: Math.random() * 100, last: new V3() };
   CAPE.list.add(ape);
 }
-const capeTmp = { p: new V3(), v: new V3(), back: new V3(), q: new Q() };
+const capeTmp = { m: new THREE.Matrix4(), inv: new THREE.Matrix4(), v: new V3(), w: new V3(), s: new V3() };
+function capeStep(C, f, h, scale) {   // one 1/60 s step of the cloth (Verlet), in the world
+  const P = C.pos, O = C.prev, n = P.length / 3, N = CAPE_COLS + 1, g = -9.8 * scale * h * h, air = 0.955, lift = Math.min(1, C.speed / (6 * scale)) * 3.5 * scale * h * h;
+  const wind = Math.sin(C.t * 1.7) * 0.6 + Math.sin(C.t * 3.1 + 1) * 0.3;
+  for (let i = N; i < n; i++) {   // (row 0 is pinned to the shoulders)
+    const k = i * 3, x = P[k], y = P[k + 1], z = P[k + 2];
+    const flut = wind * 0.25 * scale * h * h * ((i % N) / N - 0.5);
+    const t = Math.floor(i / N) / CAPE_ROWS;
+    P[k] += (x - O[k]) * air + flut; P[k + 1] += (y - O[k + 1]) * air + g + lift * t; P[k + 2] += (z - O[k + 2]) * air + flut * 0.5;
+    O[k] = x; O[k + 1] = y; O[k + 2] = z;
+  }
+  const S = f.springs;
+  for (let it = 0; it < 4; it++) {
+    for (let s = 0; s < S.length; s += 4) {
+      const a = S[s] * 3, b = S[s + 1] * 3, restLen = S[s + 2] * scale, stiff = S[s + 3];
+      const dx = P[b] - P[a], dy = P[b + 1] - P[a + 1], dz = P[b + 2] - P[a + 2], d = Math.hypot(dx, dy, dz) || 1e-6;
+      const diff = (d - restLen) / d * 0.5 * stiff, pa = a >= N * 3, pb = b >= N * 3;
+      if (pa && pb) { P[a] += dx * diff; P[a + 1] += dy * diff; P[a + 2] += dz * diff; P[b] -= dx * diff; P[b + 1] -= dy * diff; P[b + 2] -= dz * diff; }
+      else if (pa) { P[a] += dx * diff * 2; P[a + 1] += dy * diff * 2; P[a + 2] += dz * diff * 2; }
+      else if (pb) { P[b] -= dx * diff * 2; P[b + 1] -= dy * diff * 2; P[b + 2] -= dz * diff * 2; }
+    }
+    // off the body: into the spine's space, out of the ellipsoid, and back
+    const inv = capeTmp.inv, M = capeTmp.m, v = capeTmp.v, ax = f.axesL, R = f.radii, c = f.centerL;
+    for (let i = N; i < n; i++) {
+      const k = i * 3; v.set(P[k], P[k + 1], P[k + 2]).applyMatrix4(inv).sub(c);
+      const u0 = v.dot(ax[0]) / ax[0].lengthSq(), u1 = v.dot(ax[1]) / ax[1].lengthSq(), u2 = v.dot(ax[2]) / ax[2].lengthSq();
+      const e = (u0 / R[0]) ** 4 + (u1 / R[1]) ** 4 + (u2 / R[2]) ** 4;   // (a rounded box)
+      if (e < 1 && e > 1e-9) { v.multiplyScalar(Math.pow(e, -0.25)).add(c).applyMatrix4(M); P[k] = v.x; P[k + 1] = v.y; P[k + 2] = v.z; }
+    }
+  }
+}
 function updateCapes(dt) {
-  // yours: on when you're the owner and have it equipped; and the room's told (again after every rejoin)
+  // yours: on when you're the owner and have it equipped (and only you see it)
   const want = CAPE.on && OWNER.on && OWNER.role === 'owner';
   if (localApe) setCape(localApe, want);
   const key = net.open && myId ? myId + ':' + want : '';
   if (key && key !== CAPE.sent) { CAPE.sent = key; net.send({ t: 'cape', on: want }); }
   if (!net.open) CAPE.sent = '';
   const f = CAPE.fit; if (!f) return;
-  dt = Math.min(Math.max(dt, 1e-3), 0.1);
+  dt = Math.min(Math.max(dt, 0), 0.1);
   for (const ape of CAPE.list) {
     const C = ape.cape; if (!C || !ape.root.parent) { CAPE.list.delete(ape); continue; }
-    const spine = C.mesh.parent; if (!spine) continue;
-    spine.getWorldPosition(capeTmp.p);
-    if (!C.prev) C.prev = capeTmp.p.clone();
-    capeTmp.v.copy(capeTmp.p).sub(C.prev).divideScalar(dt); C.prev.copy(capeTmp.p);
-    if (capeTmp.v.lengthSq() > 400) capeTmp.v.set(0, 0, 0);   // (a teleport, not a run)
-    spine.getWorldQuaternion(capeTmp.q); capeTmp.back.copy(f.backL).normalize().applyQuaternion(capeTmp.q);
-    const fwd = -capeTmp.v.dot(capeTmp.back), fall = Math.max(0, -capeTmp.v.y);
-    const target = THREE.MathUtils.clamp(fwd * 0.16, -0.12, 0.9) + Math.min(0.5, fall * 0.06);
-    C.swing += (target - C.swing) * Math.min(1, dt * 4); C.t += dt;
-    const a = C.mesh.geometry.attributes.position, arr = a.array, base = f.pos, B = f.backL, U = f.upL;
-    const lift = Math.min(1.2, Math.max(0, C.swing));
-    for (let r = 0, k = 0; r <= f.ROWS; r++) {
-      const t = r / f.ROWS, out = C.swing * Math.pow(t, 1.5) * f.L * 0.55, up = f.L * t * (1 - Math.cos(lift * t)) * 0.5;
-      for (let c = 0; c <= f.COLS; c++, k += 3) {
-        const flap = Math.sin(C.t * 5 + c * 0.9 + r * 0.5) * f.W * 0.025 * t * (0.25 + Math.min(1, Math.abs(C.swing)));
-        const b = out + flap;
-        arr[k] = base[k] + B.x * b + U.x * up; arr[k + 1] = base[k + 1] + B.y * b + U.y * up; arr[k + 2] = base[k + 2] + B.z * b + U.z * up;
-      }
-    }
-    a.needsUpdate = true; C.mesh.geometry.computeVertexNormals();
+    const spine = C.spine, M = capeTmp.m.copy(spine.matrixWorld), inv = capeTmp.inv.copy(M).invert(), n = f.local.length / 3, N = CAPE_COLS + 1, P = C.pos, O = C.prev, v = capeTmp.v;
+    const scale = capeTmp.s.setFromMatrixScale(M).x / (f.restScale || 1);
+    spine.getWorldPosition(capeTmp.w);
+    const moved = capeTmp.w.distanceTo(C.last), jump = C.ready && moved > 3 * scale;   // (a teleport: start the cloth again where you are)
+    C.speed = (C.speed || 0) + ((jump || !dt ? 0 : moved / dt) - (C.speed || 0)) * Math.min(1, dt * 5);
+    C.last.copy(capeTmp.w);
+    if (!C.ready || jump) { for (let i = 0; i < n; i++) { v.fromArray(f.local, i * 3).applyMatrix4(M); v.toArray(P, i * 3); v.toArray(O, i * 3); } C.ready = true; }
+    for (let i = 0; i < N; i++) { v.fromArray(f.local, i * 3).applyMatrix4(M); v.toArray(P, i * 3); v.toArray(O, i * 3); }   // pinned to the shoulders
+    C.acc = Math.min(C.acc + dt, 3 / 60); C.t += dt;
+    while (C.acc >= 1 / 60) { C.acc -= 1 / 60; capeStep(C, f, 1 / 60, scale); }
+    const a = C.geo.attributes.position, arr = a.array;
+    for (let i = 0; i < n; i++) { v.fromArray(P, i * 3).applyMatrix4(inv); v.toArray(arr, i * 3); }
+    a.needsUpdate = true; C.geo.computeVertexNormals();
   }
 }
 class RemoteApe {
