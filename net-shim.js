@@ -48,6 +48,14 @@
   setStatus('connecting');   // (the game asks to join as soon as it loads)
   const url = (/^wss?:/i.test(base) ? base : base.replace(/^http/i, 'ws').replace(/^(?!ws)/i, 'wss://')) + '/ws';
 
+  function deviceId() {   // (this browser's own id: what the BAN HAMMER bans)
+    try {
+      let d = localStorage.getItem('gilla.netDevice');
+      if (!/^[0-9a-f]{32}$/.test(d || '')) { d = [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, '0')).join(''); localStorage.setItem('gilla.netDevice', d); }
+      return d;
+    } catch { return ''; }
+  }
+
   window.WebsimSocket = {
     joinRoom() {
       return new Promise(resolve => {
@@ -56,6 +64,7 @@
           onmessage: null, onclose: null, onreconnect: null,
           send(message) {
             if (!ws || ws.readyState !== 1) return;   // (dropped while reconnecting; the game says hello again after)
+            if (message && typeof message === 'object' && message.t === 'hello') message = { ...message, device: deviceId() };
             ws.send(typeof message === 'string' ? message : JSON.stringify(message));
           },
           leave() { left = true; clearTimeout(timer); setStatus('offline'); try { ws && ws.close(1000); } catch { } },

@@ -28,6 +28,17 @@ function pickOwner(code) {
   next.conn.send({ t: 'owner', on: true, role: 'owner' });   // (only called when the owner's gone: tell the new one)
   queuePublish(next.topic, { t: 'profile', id: next.id, name: next.name, color: next.color, lv: next.lv, cos: next.cos, mon: next.mon, black: !!next.black, ghost666: !!next.ghost666, title: 'OWNER' }, { except: [next.connId] });
 }
+// ===== Bans (by device, and the address it came from) and the owner's events (per room)
+const bannedDevices = new Map(), bannedIps = new Map();   // key -> why
+const EVENT_KINDS = new Set(['gold', 'punch', 'knife']);
+const roomEvents = new Map();   // room code -> { kind, until, by }
+function eventMessage(code) {
+  const e = roomEvents.get(code);
+  return e && e.until > Date.now() ? { t: 'event', kind: e.kind, left: e.until - Date.now(), by: e.by } : { t: 'event', kind: '' };
+}
+function isBanned(conn, device) {
+  return (device && bannedDevices.get(device)) || (conn.ip && bannedIps.get(conn.ip)) || '';
+}
 function publicPlayer(p) {
   return { title: isOwner(p) ? 'OWNER' : '', id: p.id, name: p.name, color: p.color, lv: p.lv, cos: p.cos, muted: p.muted, morph: p.morph, inv: p.inv, giant: p.giant, mon: p.mon, black: !!p.black, ghost666: !!p.ghost666 };
 }
@@ -91,6 +102,9 @@ function sendWelcome(conn, p) {
 }
 function joinPlayer(conn, input, room) {
   const old = players.get(conn.id);
+  const device = typeof input.device === 'string' ? input.device.slice(0, 64) : old?.device || '';
+  const why = isBanned(conn, device);
+  if (why) { conn.send({ t: 'banned', why }); conn.close(1008, 'Banned'); return; }
   const code = roomCode(input.room ?? old?.room);
   if ((!old || old.room !== code) && roomPlayers(code, conn.id).length >= 10) {
     conn.send({ t: 'error', msg: 'ROOM FULL' });
@@ -120,6 +134,7 @@ function joinPlayer(conn, input, room) {
   p.inv = false;
   p.giant = false;
   p.mon = 'Grinner';
+  p.device = device;
   players.set(conn.id, p);
   playersById.set(p.id, p);
   if (oldRoom && oldRoom !== code && roomOwners.get(oldRoom) === p.id) { roomOwners.delete(oldRoom); pickOwner(oldRoom); }
@@ -129,6 +144,7 @@ function joinPlayer(conn, input, room) {
   if (tripod.active && !tripod.line.includes(p.id)) { tripod.line.push(p.id); sendToRoom(code, { t: 'tripodLine', line: [...tripod.line] }); }
   if (!old || oldTopic !== topic) conn.subscribe(topic);
   sendWelcome(conn, p);
+  if (roomEvents.has(code)) conn.send(eventMessage(code));
   if (isNew || oldTopic !== topic) queuePublish(topic, { t: 'join', ...publicPlayer(p) }, { except: [conn.id] });
   else queuePublish(topic, { t: 'profile', id: p.id, name: p.name, color: p.color, lv: p.lv, cos: p.cos, mon: p.mon, black: !!p.black, ghost666: !!p.ghost666, title: isOwner(p) ? 'OWNER' : '' }, { except: [conn.id] });
   if (oldRoom && oldRoom !== code) publishModes(oldRoom, room);
@@ -141,6 +157,7 @@ function leavePlayer(conn, room) {
   const tripod = getModeRoom(p.room).tripod, wasOwner = isOwner(p);
   if (tripod.active && (tripod.player === p.id || wasOwner)) { tripod.active = false; tripod.player = 0; tripod.line = []; sendToRoom(p.room, { t: 'tripodStop' }, conn.id); }
   else if (tripod.active) { tripod.line = tripod.line.filter(id => id !== p.id); sendToRoom(p.room, { t: 'tripodLine', line: [...tripod.line] }, conn.id); }
+  for (const other of players.values()) if (other.tkBy === p.id) { other.tkBy = 0; other.conn.send({ t: 'tk', id: other.id, on: 0, v: [0, 0, 0] }); }
   players.delete(conn.id);
   playersById.delete(p.id);
   if (wasOwner) { roomOwners.delete(p.room); pickOwner(p.room); }
@@ -159,6 +176,7 @@ export const room = {
       realtimeRoom.publish(p.topic, { t: 'state', id: p.id, s: state }, { except: [p.connId] });
     }
     for (const p of players.values()) counts.set(p.room, (counts.get(p.room) || 0) + 1);
+    for (const [code, e] of roomEvents) if (e.until <= now || !counts.get(code)) { roomEvents.delete(code); realtimeRoom.publish(topicFor(code), { t: 'event', kind: '' }); }
     for (const [code, modes] of modeRooms) {
       const state = modes.monster;
       if (state.phase !== 0 || !state.voteEndsAt || !(counts.get(code) || 0)) continue;
@@ -289,6 +307,107 @@ export const room = {
       const right = ['banHammer', 'kickHammer', 'deathHammer', 'opPunch', 'knife', 'stabber', 'pistol', 'shotgun'];
       const left = ['freezeRay', 'telekinesis', 'noModsGun'];
       queuePublish(p.topic, { t: 'ownerTool', id: p.id, tool: right.includes(input.tool) ? input.tool : null, left: left.includes(input.left) ? input.left : null }, { except: [conn.id] });
+      return;
+    }
+    // ---- the owner's tools (only the room's owner; the target must be someone else in the same room) ----
+    const targetOf = () => { const t = playersById.get(Number(input.id)); return t && t.room === p.room && t.id !== p.id ? t : null; };
+    const vec = v => Array.isArray(v) && v.length === 3 && v.every(n => Number.isFinite(n) && Math.abs(n) <= 10000) ? v.map(Number) : null;
+    if (input.t === 'ownerBan' || input.t === 'ownerKick') {
+      const target = targetOf();
+      if (!isOwner(p) || !target || now - (p.hammerAt || 0) < 800) return;
+      p.hammerAt = now;
+      if (input.t === 'ownerBan') {
+        const why = clampText(input.why || 'BAN HAMMER', 40, realtimeRoom) || 'BAN HAMMER';
+        if (target.device) bannedDevices.set(target.device, why);
+        if (target.conn.ip && target.conn.ip !== conn.ip) bannedIps.set(target.conn.ip, why);   // (not the owner's own Wi-Fi)
+        target.conn.send({ t: 'banned', why });
+      } else target.conn.send({ t: 'kicked', by: p.name });
+      queuePublish(p.topic, { t: 'smite', id: target.id }, { except: [target.connId] });
+      setTimeout(() => target.conn.close(1008, input.t === 'ownerBan' ? 'Banned' : 'Kicked'), 400);
+      return;
+    }
+    if (input.t === 'ownerDeath') {
+      const target = targetOf();
+      if (!isOwner(p) || !target || now - (p.hammerAt || 0) < 500) return;
+      p.hammerAt = now;
+      target.conn.send({ t: 'smitten', by: p.id });
+      queuePublish(p.topic, { t: 'smite', id: target.id }, { except: [target.connId] });
+      return;
+    }
+    if (input.t === 'ownerHit' || input.t === 'mayhemHit') {
+      const target = targetOf(), v = vec(input.v) || [0, 2, 0], at = vec(input.at);
+      const mayhem = input.t === 'mayhemHit' && roomEvents.get(p.room)?.kind === 'punch';
+      if (!target || !(mayhem || isOwner(p)) || now - (p.punchAt || 0) < 300) return;
+      p.punchAt = now;
+      queuePublish(p.topic, { t: 'hit', id: target.id, by: p.id, v, at, dmg: mayhem ? 100 : 60 }, { except: [conn.id] });
+      return;
+    }
+    if (input.t === 'ownerCut' || input.t === 'massacreCut') {
+      const target = targetOf(), massacre = input.t === 'massacreCut' && roomEvents.get(p.room)?.kind === 'knife';
+      if (!target || !(massacre || isOwner(p)) || now - (p.cutAt || 0) < 350) return;
+      p.cutAt = now;
+      target.conn.send({ t: 'cutYou', id: target.id, by: p.id, at: vec(input.at), v: vec(input.v), n: vec(input.n), dmg: 45 });
+      queuePublish(p.topic, { t: 'kblood', id: p.id, a: 0.3 }, { except: [conn.id] });
+      return;
+    }
+    if (input.t === 'gunFire') {
+      if (!['pistol', 'shotgun'].includes(input.gun) || now - (p.fireAt || 0) < 120) return;
+      p.fireAt = now;
+      queuePublish(p.topic, { t: 'gunFire', id: p.id, gun: input.gun, from: vec(input.from), dir: vec(input.dir) }, { except: [conn.id] });
+      return;
+    }
+    if (input.t === 'gunHit') {
+      const target = targetOf(), at = vec(input.at), dir = vec(input.dir);
+      if (!target || !at || !dir || !['pistol', 'shotgun'].includes(input.gun)) return;
+      if ((p.hitCount = now - (p.hitWindow || 0) < 1000 ? (p.hitCount || 0) + 1 : (p.hitWindow = now, 1)) > 12) return;
+      const zone = ['head', 'torso', 'armL', 'armR'].includes(input.zone) ? input.zone : 'torso';
+      target.conn.send({ t: 'shotYou', id: target.id, by: p.id, gun: input.gun, zone, at, dir });
+      return;
+    }
+    if (input.t === 'ownerFreeze') {
+      const target = targetOf();
+      if (!isOwner(p) || !target || now - (target.frozenAt || 0) < 1000) return;
+      target.frozenAt = now;
+      queuePublish(p.topic, { t: 'freeze', id: target.id, by: p.id, s: 6 });
+      return;
+    }
+    if (input.t === 'ownerTk') {
+      const target = targetOf();
+      if (!isOwner(p) || !target) return;
+      if (input.on) { target.tkBy = p.id; queuePublish(p.topic, { t: 'tk', id: target.id, on: 1, by: p.id }); }
+      else if (target.tkBy === p.id) { target.tkBy = 0; queuePublish(p.topic, { t: 'tk', id: target.id, on: 0, v: vec(input.v) || [0, 0, 0] }); }
+      return;
+    }
+    if (input.t === 'ownerTkPos') {
+      const target = targetOf(), pos = vec(input.p);
+      if (!isOwner(p) || !target || target.tkBy !== p.id || !pos) return;
+      target.conn.send({ t: 'tkPos', id: target.id, p: pos });
+      return;
+    }
+    if (input.t === 'ownerNoMods') {
+      const target = targetOf();
+      if (!isOwner(p) || !target) return;
+      target.conn.send({ t: 'noMods', on: true });
+      queuePublish(p.topic, { t: 'zapped', id: target.id }, { except: [target.connId] });
+      return;
+    }
+    if (input.t === 'eventStart') {
+      if (!isOwner(p) || !EVENT_KINDS.has(input.kind) || now - (p.eventAt || 0) < 1000) return;
+      p.eventAt = now;
+      const minutes = [1, 3, 5, 10].includes(Number(input.minutes)) ? Number(input.minutes) : 3;
+      roomEvents.set(p.room, { kind: input.kind, until: now + minutes * 60000, by: p.name });
+      queuePublish(p.topic, eventMessage(p.room));
+      return;
+    }
+    if (input.t === 'eventStop') {
+      if (!isOwner(p) || !roomEvents.has(p.room)) return;
+      roomEvents.delete(p.room);
+      queuePublish(p.topic, { t: 'event', kind: '' });
+      return;
+    }
+    if (input.t === 'mods') {   // (the only part others see: RGB fur)
+      const rgb = !!(input.m && typeof input.m === 'object' && input.m.rgb);
+      if (rgb !== !!p.rgb) { p.rgb = rgb; queuePublish(p.topic, { t: 'rgb', id: p.id, on: rgb }, { except: [conn.id] }); }
       return;
     }
     if (input.t === 'stabKill') {

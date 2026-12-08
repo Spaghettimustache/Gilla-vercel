@@ -90,7 +90,7 @@ function attach(socket, conn) {
       const mask = buf.subarray(off, off + 4), data = Buffer.from(buf.subarray(off + 4, off + 4 + len));
       for (let i = 0; i < data.length; i++) data[i] ^= mask[i & 3];
       buf = buf.subarray(off + 4 + len);
-      if (opcode === 0x8) { conn.close(1000); return; }
+      if (opcode === 0x8) { if (!conn.closed) conn.close(1000); socket.end(); return; }   // (their side of the goodbye: hang up now)
       if (opcode === 0x9) { writeFrame(socket, 0xA, data); continue; }
       if (opcode === 0xA) { conn.alive = true; continue; }
       if (opcode === 0x1 || opcode === 0x2 || opcode === 0x0) {
@@ -125,6 +125,7 @@ server.on('upgrade', (req, socket) => {
   socket.write('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ' + accept + '\r\n\r\n');
   socket.setNoDelay(true);
   const conn = makeConn(socket);
+  conn.ip = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim();
   conns.set(conn.id, conn);
   attach(socket, conn);
   Promise.resolve(room.onConnect(conn, realtimeRoom)).catch(e => console.error('onConnect', e));
