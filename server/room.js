@@ -18,11 +18,29 @@ const topicFor = code => 'gilla:' + code.toLowerCase();
 // ===== Owner: the first player to join a room is that room's owner. When the owner leaves, the player who has
 //       been in the room the longest takes over.
 const roomOwners = new Map();   // room code -> owner's player id
+// The permanent owner (APE724): their devices hold a secret key (set once by opening the game with ?owner=KEY); only its
+// SHA-256 is here. Whoever has it is the owner of any room they're in, whatever their name, every time they come back.
+const OWNER_KEY_HASHES = new Set(['be117a0a7f835e17ae84b8b199a7016d7e869ceae029c4d8ef25be7b70fa2f75']);
+async function isOwnerKey(key) {
+  if (typeof key !== 'string' || !/^[0-9a-f]{48}$/.test(key)) return false;
+  const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(key));
+  return OWNER_KEY_HASHES.has([...new Uint8Array(d)].map(b => b.toString(16).padStart(2, '0')).join(''));
+}
+function setOwner(code, p) {   // hand the room to p (the one who had it is told it's gone)
+  const old = playersById.get(roomOwners.get(code));
+  if (old === p) return;
+  roomOwners.set(code, p.id);
+  if (old && old.room === code) {
+    old.cape = false;
+    old.conn.send({ t: 'owner', on: false });
+    queuePublish(old.topic, { t: 'profile', id: old.id, name: old.name, color: old.color, lv: old.lv, cos: old.cos, mon: old.mon, black: !!old.black, ghost666: !!old.ghost666, title: '' }, { except: [old.connId] });
+  }
+}
 const isOwner = p => !!p && roomOwners.get(p.room) === p.id;
 function pickOwner(code) {
   const current = playersById.get(roomOwners.get(code));
   if (current && current.room === code) return;
-  const next = roomPlayers(code).sort((a, b) => a.joinedAt - b.joinedAt || a.id - b.id)[0];
+  const next = roomPlayers(code).sort((a, b) => (b.permOwner ? 1 : 0) - (a.permOwner ? 1 : 0) || a.joinedAt - b.joinedAt || a.id - b.id)[0];
   if (!next) { roomOwners.delete(code); return; }
   roomOwners.set(code, next.id);
   next.conn.send({ t: 'owner', on: true, role: 'owner' });   // (only called when the owner's gone: tell the new one)
@@ -40,7 +58,7 @@ function isBanned(conn, device) {
   return (device && bannedDevices.get(device)) || (conn.ip && bannedIps.get(conn.ip)) || '';
 }
 function publicPlayer(p) {
-  return { title: isOwner(p) ? 'OWNER' : '', cape: isOwner(p) && !!p.cape, id: p.id, name: p.name, color: p.color, lv: p.lv, cos: p.cos, muted: p.muted, morph: p.morph, inv: p.inv, giant: p.giant, mon: p.mon, black: !!p.black, ghost666: !!p.ghost666 };
+  return { title: isOwner(p) ? 'OWNER' : '', id: p.id, name: p.name, color: p.color, lv: p.lv, cos: p.cos, muted: p.muted, morph: p.morph, inv: p.inv, giant: p.giant, mon: p.mon, black: !!p.black, ghost666: !!p.ghost666 };
 }
 function roomPlayers(code, exceptConnId) {
   return [...players.values()].filter(p => p.room === code && p.connId !== exceptConnId);
@@ -135,11 +153,13 @@ function joinPlayer(conn, input, room) {
   p.giant = false;
   p.mon = 'Grinner';
   p.device = device;
+  if (typeof input.permOwner === 'boolean') p.permOwner = input.permOwner;
   players.set(conn.id, p);
   playersById.set(p.id, p);
   if (oldRoom && oldRoom !== code && roomOwners.get(oldRoom) === p.id) { roomOwners.delete(oldRoom); pickOwner(oldRoom); }
   if (oldRoom && oldRoom !== code) p.joinedAt = Date.now();
   if (!playersById.get(roomOwners.get(code)) || playersById.get(roomOwners.get(code)).room !== code) roomOwners.set(code, p.id);
+  else if (p.permOwner && !playersById.get(roomOwners.get(code)).permOwner) setOwner(code, p);
   const tripod = getModeRoom(code).tripod;
   if (tripod.active && !tripod.line.includes(p.id)) { tripod.line.push(p.id); sendToRoom(code, { t: 'tripodLine', line: [...tripod.line] }); }
   if (!old || oldTopic !== topic) conn.subscribe(topic);
@@ -201,13 +221,15 @@ export const room = {
     try { input = typeof message === 'string' ? JSON.parse(message) : message; } catch { return; }
     if (!input || typeof input !== 'object' || typeof input.t !== 'string') return;
     if (input.t === 'hello') {
+      input.permOwner = await isOwnerKey(input.ownerKey);
+      delete input.ownerKey;
       joinPlayer(conn, input, realtimeRoom);
       return;
     }
     const p = players.get(conn.id);
     if (!p) return;
     if (input.t === 'room') {
-      joinPlayer(conn, { ...input, ...publicPlayer(p), room: input.room }, realtimeRoom);
+      joinPlayer(conn, { ...input, ...publicPlayer(p), permOwner: !!p.permOwner, room: input.room }, realtimeRoom);
       return;
     }
     if (input.t === 'ping') {
@@ -408,13 +430,16 @@ export const room = {
     if (input.t === 'cape') {   // the owner's ROYAL CAPE: only the owner may wear it, and everyone sees it
       const on = isOwner(p) && !!input.on;
       if (on === !!p.cape) return;
-      p.cape = on;
-      queuePublish(p.topic, { t: 'cape', id: p.id, on }, { except: [conn.id] });
+      p.cape = on;   // (kept to the owner: nobody else is sent it)
       return;
     }
     if (input.t === 'mods') {   // (the only part others see: RGB fur)
       const rgb = !!(input.m && typeof input.m === 'object' && input.m.rgb);
-      if (rgb !== !!p.rgb) { p.rgb = rgb; queuePublish(p.topic, { t: 'rgb', id: p.id, on: rgb }, { except: [conn.id] }); }
+      if (rgb !== !!p.rgb) {   // (only the room's owner is shown other players' RGB)
+        p.rgb = rgb;
+        const owner = playersById.get(roomOwners.get(p.room));
+        if (owner && owner.room === p.room && owner.id !== p.id) owner.conn.send({ t: 'rgb', id: p.id, on: rgb });
+      }
       return;
     }
     if (input.t === 'stabKill') {

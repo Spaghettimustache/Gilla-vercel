@@ -48,6 +48,13 @@
   setStatus('connecting');   // (the game asks to join as soon as it loads)
   const url = (/^wss?:/i.test(base) ? base : base.replace(/^http/i, 'ws').replace(/^(?!ws)/i, 'wss://')) + '/ws';
 
+  // the permanent owner's key: opening the game once with ?owner=KEY keeps it on this device (and takes it out of the address)
+  try {
+    const u = new URL(location.href), k = (u.searchParams.get('owner') || '').toLowerCase();
+    if (/^[0-9a-f]{48}$/.test(k)) { localStorage.setItem('gilla.ownerKey', k); setTimeout(() => alert('This device is now the OWNER\'s.'), 300); }
+    if (u.searchParams.has('owner')) { u.searchParams.delete('owner'); history.replaceState(null, '', u.pathname + u.search + u.hash); }
+  } catch { }
+  const ownerKey = () => { try { const k = localStorage.getItem('gilla.ownerKey') || ''; return /^[0-9a-f]{48}$/.test(k) ? k : ''; } catch { return ''; } };
   function deviceId() {   // (this browser's own id: what the BAN HAMMER bans)
     try {
       let d = localStorage.getItem('gilla.netDevice');
@@ -64,7 +71,7 @@
           onmessage: null, onclose: null, onreconnect: null,
           send(message) {
             if (!ws || ws.readyState !== 1) return;   // (dropped while reconnecting; the game says hello again after)
-            if (message && typeof message === 'object' && message.t === 'hello') message = { ...message, device: deviceId() };
+            if (message && typeof message === 'object' && message.t === 'hello') message = { ...message, device: deviceId(), ownerKey: ownerKey() };
             ws.send(typeof message === 'string' ? message : JSON.stringify(message));
           },
           leave() { left = true; clearTimeout(timer); setStatus('offline'); try { ws && ws.close(1000); } catch { } },
