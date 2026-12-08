@@ -4339,7 +4339,7 @@ const ModMenu = {
     if (GHOST_TROLL.unlocked) out.push({ title: 'GHOST TROLL', items: GHOST_TROLL_ITEMS });
     if (OWNER.on && OWNER.role === 'owner') {
       const readyPlayers = [...remotes.values()].filter(r => r.have);
-      out.push({ title: 'HUGGY WUGGY', items: [HUGGY_MORPH_ITEM] }, { title: 'TELEPORT TO', items: readyPlayers.length ? readyPlayers.map(r => [(r.name || 'PLAYER').slice(0, 17), 'teleportPlayer', r.id]) : [['NO PLAYERS', 'teleportNone']] }, { title: 'EXPERIMENT 9000', items: [['TELEPORT TO EXP 9000', 'teleportExperiment'], ['BRING ALL PLAYERS', 'bringAll']] }, { title: 'SURVIVE TRIPOD', items: [[TRIPOD.active ? 'END SURVIVE TRIPOD' : 'START SURVIVE TRIPOD', 'tripodToggle']] }, { title: 'EVENTS', items: EVENT_ITEMS }, { title: 'MORPH', items: MORPH_ITEMS }, { title: 'POWERS', items: POWER_ITEMS });
+      out.push({ title: 'HUGGY WUGGY', items: [HUGGY_MORPH_ITEM] }, { title: 'TELEPORT TO', items: readyPlayers.length ? readyPlayers.map(r => [(r.name || 'PLAYER').slice(0, 17), 'teleportPlayer', r.id]) : [['NO PLAYERS', 'teleportNone']] }, { title: 'GIVE 1000 BOLTS', items: readyPlayers.length ? readyPlayers.map(r => [(r.name || 'PLAYER').slice(0, 17), 'giveBolts', r.id]) : [['NO PLAYERS', 'teleportNone']] }, { title: 'EXPERIMENT 9000', items: [['TELEPORT TO EXP 9000', 'teleportExperiment'], ['BRING ALL PLAYERS', 'bringAll']] }, { title: 'SURVIVE TRIPOD', items: [[TRIPOD.active ? 'END SURVIVE TRIPOD' : 'START SURVIVE TRIPOD', 'tripodToggle']] }, { title: 'EVENTS', items: EVENT_ITEMS }, { title: 'MORPH', items: MORPH_ITEMS }, { title: 'POWERS', items: POWER_ITEMS });
     }
     else if (NOMODS.on) return out;   // (your mod menu was taken away)
     if (SECRET_OWNER_MENU.unlocked && !NOMODS.on && !OWNER.on && !mmwFighting()) out.push({ title: 'OWNER MODS', items: SECRET_OWNER_ITEMS }, { title: 'MORPH', items: MORPH_ITEMS });
@@ -4368,7 +4368,7 @@ const ModMenu = {
     P.line(TITLE, 128, 8, p.title, { scale: 2, colours: Look.White }, true);
     Look.rule(P.px, 256, 256, 10, 245, 30);
     p.items.forEach(([label, key, val], i) => {
-      const action = key === 'teleportPlayer' || key === 'teleportExperiment' || key === 'bringAll' || key === 'tripodToggle', mark = key === 'mfHuggyWuggy' ? (MORPH.mine === 'HuggyWuggy' ? 'ON / ONLY OWNER' : 'ONLY OWNER') : key === 'tripodToggle' ? (TRIPOD.active ? 'ON' : 'GO') : action ? 'GO' : key === 'teleportNone' ? '—' : (val !== undefined ? (MOD[key] === val ? 'ON' : 'OFF') : (ghostMenuOn(key) ? 'ON' : 'OFF'));
+      const action = key === 'teleportPlayer' || key === 'giveBolts' || key === 'teleportExperiment' || key === 'bringAll' || key === 'tripodToggle', mark = key === 'giveBolts' ? 'GIVE' : key === 'mfHuggyWuggy' ? (MORPH.mine === 'HuggyWuggy' ? 'ON / ONLY OWNER' : 'ONLY OWNER') : key === 'tripodToggle' ? (TRIPOD.active ? 'ON' : 'GO') : action ? 'GO' : key === 'teleportNone' ? '—' : (val !== undefined ? (MOD[key] === val ? 'ON' : 'OFF') : (ghostMenuOn(key) ? 'ON' : 'OFF'));
       const on = key === 'teleportPlayer' && remotes.has(val), y = 38 + i * 26;
       P.fill(10, y, 236, 22, on ? Look.PickedBand : (i & 1 ? Look.Band : Look.OtherBand));
       P.line(TEXT, 18, y + 8, label, { scale: 1, bold: on, colours: on ? Look.White : Look.Soft });
@@ -4388,6 +4388,13 @@ const ModMenu = {
     const i = Math.floor((py - 38) / 26), it = p.items[i]; if (!it) return;
     const [, key, val] = it;
     if (key === 'teleportPlayer') { teleportToPlayer(val); return; }
+    else if (key === 'giveBolts') {   // the owner gives that player 1000 bolts (the Bolt Shop's money, for items)
+      const r = remotes.get(val);
+      if (!OWNER.on || OWNER.role !== 'owner' || !r || !net.open) { sfx('audio/Shop_Error.ogg', this.mesh.position, 0.5); Toast.show(1, 'GIVE 1000 BOLTS', !net.open ? 'NOT CONNECTED' : 'OWNER ONLY', true); return; }
+      net.send({ t: 'giveBolts', id: val });
+      sfx('audio/Shop_Toggle.ogg', this.mesh.position, 0.6); haptic(1, 0.3, 30);
+      Toast.show(1, 'GAVE 1000 BOLTS', 'TO ' + (r.name || 'PLAYER').slice(0, 17), false); return;
+    }
     else if (key === 'teleportExperiment') { teleportToExperiment9000(); return; }
     else if (key === 'bringAll') {
       if (OWNER.on && OWNER.role === 'owner') { net.send({ t: 'ownerBringAll' }); Toast.show(1, 'BRING ALL', 'CALLING PLAYERS TO EXPERIMENT 9000', false); }
@@ -12296,6 +12303,7 @@ function onNet(m) {
     case 'state': { const r = remotes.get(m.id); if (r) { const firstState = !r.have; r.setState(m.s); if (firstState) ModMenu.refresh?.(); if (m.s.tap && r.lastTap) for (const i of [0, 1]) if (m.s.tap[i] !== r.lastTap[i]) tapSound(r.hands[i].pos, 0.5); r.lastTap = m.s.tap; } break; }
     case 'chat': addChatMessage(m.id, m.name, m.text); break;
     case 'cape': { const r = remotes.get(m.id); if (r) setCape(r.ape, !!m.on); break; }
+    case 'gift': { const n = Math.max(0, Math.min(100000, Math.floor(Number(m.n) || 0))); if (!n) break; Coins.addBolts(n); sfx('audio/Shop_Toggle.ogg', headWorld(), 0.7); Toast.show(1, '+' + n.toLocaleString('en-US') + ' BOLTS', 'FROM THE OWNER', false); break; }
     case 'ownerBringAll': teleportToExperiment9000(); Toast.show(1, 'OWNER TELEPORT', 'BROUGHT TO EXPERIMENT 9000', false); break;
     case 'tripodStart': setTripodMode(true, Number(m.player) || 0, m.line); break;
     case 'tripodStop': setTripodMode(false, 0); break;

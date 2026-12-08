@@ -427,6 +427,13 @@ export const room = {
       queuePublish(p.topic, { t: 'event', kind: '' });
       return;
     }
+    if (input.t === 'giveBolts') {   // the owner gives a player 1000 bolts (no more than one gift a second)
+      const target = targetOf();
+      if (!isOwner(p) || !target || now - (p.giftAt || 0) < 1000) return;
+      p.giftAt = now;
+      target.conn.send({ t: 'gift', n: 1000, by: p.name });
+      return;
+    }
     if (input.t === 'cape') {   // the owner's ROYAL CAPE: only the owner may wear it, and everyone sees it
       const on = isOwner(p) && !!input.on;
       if (on === !!p.cape) return;
