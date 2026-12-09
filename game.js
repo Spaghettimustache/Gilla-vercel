@@ -1187,8 +1187,29 @@ function pressKey(k, hand) {
   else if (/^splash\d$/.test(k.owner)) castVote('splash', +k.owner.slice(6));
   else if (!lvBuyKey(k) && !uiKey(k)) { const lb = UI.find(u => u instanceof LinkButton && u.u.path === k.path); if (lb) lb.key(); }
 }
+// The MOD MENU WARS pod is a copy of BE THE MONSTER's, so its PLAY button may still say BE THE MONSTER's room: the button
+// on that pod (the nearest to its title and its ape) is FLOOR IS LAVA's, whatever room it says. Found once, when first asked.
+let lavaPodBtn;
+function lavaPodButton() {
+  if (lavaPodBtn !== undefined) return lavaPodBtn;
+  if (!META || !INTER || !INTER.modeButtons) return null;
+  lavaPodBtn = null;
+  const marks = [];
+  if (META.mmwTitle && META.mmwTitle.m) marks.push(new THREE.Vector3(META.mmwTitle.m[12], META.mmwTitle.m[13], META.mmwTitle.m[14]));
+  if (META.pod46 && META.pod46.traitor) marks.push(new THREE.Vector3(...META.pod46.traitor));
+  if (!marks.length) return null;
+  // a TRAITOR button is already this pod's; otherwise only a copied button (its room on more than one button, like a second
+  // BE THE MONSTER PLAY): a mode's one and only button is never taken
+  const own = INTER.modeButtons.find(x => x.room === 'TRAITOR'); if (own) { lavaPodBtn = own; return own; }
+  const count = {}; for (const x of INTER.modeButtons) count[x.room] = (count[x.room] || 0) + 1;
+  let best = null, bd = Infinity;
+  for (const b of INTER.modeButtons) { if (count[b.room] < 2) continue; const at = new THREE.Vector3(...b.at); const d = Math.min(...marks.map(m => Math.hypot(m.x - at.x, m.z - at.z))); if (d < bd) { bd = d; best = b; } }
+  if (best && bd < 6) lavaPodBtn = best;
+  console.info('floor is lava: the pod button', lavaPodBtn ? { room: lavaPodBtn.room, at: lavaPodBtn.at, metres: +bd.toFixed(2) } : 'none found');
+  return lavaPodBtn;
+}
 function pushMode(b, hand) {   // GillaModeButton.Push: off to that mode's lobby (or back to the base)
-  if (b.room === 'TRAITOR') { b.next = clock.t + 0.8; if (hand >= 0) haptic(hand, 0.5, 60); traitorPress(); return; }
+  if (b.room === 'TRAITOR' || b === lavaPodButton()) { b.next = clock.t + 0.8; if (hand >= 0) haptic(hand, 0.5, 60); traitorPress(); return; }
   b.next = clock.t + 1.5;
   sfx('audio/Gilla_ButtonPress_1.ogg', new THREE.Vector3(...b.at), 0.8);
   if (hand >= 0) haptic(hand, 0.5, 60);
@@ -8701,7 +8722,7 @@ function setupTraitorStand() {   // the ape (the pod, its lamp, its title and it
   const at = new V3(P.traitor[0] + 0.18, P.traitor[1], P.traitor[2]), face = new V3(...P.face);
   const ape = new Ape('#8a1414', { scale: TR_SCALE }); scene.add(ape.root);
   const knife = mmwPanel(); scene.add(knife);   // (its mod menu: `knife` for what it holds)
-  const b = INTER.modeButtons.find(x => x.room === 'TRAITOR');
+  const b = lavaPodButton() || INTER.modeButtons.find(x => x.room === 'TRAITOR');
   return { at, face, ape, knife, buttonAt: b ? new V3(...b.at) : at.clone(), handQ: new Q().setFromEuler(new THREE.Euler(0.15, -0.35, 0)), fist: [0.35, 0.8, 0.7, 0, 1, 1] };   // (left: holding the panel; right: the index out, poking it)
 }
 function mmwPanel() {   // a mod menu, both sides (the ape reads the front, the people in front of the pod the back)
