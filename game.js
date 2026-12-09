@@ -9001,8 +9001,12 @@ function lavaSign(P) {   // the sign the ape by the pod holds (where MOD MENU WA
   P.look();
   P.line(TITLE, 128, 8, 'FLOOR IS LAVA', { scale: 2, colours: [[255, 210, 80, 255], [255, 120, 30, 255]] }, true);
   Look.rule(P.px, 256, 256, 10, 245, 30);
-  [['PRESS PLAY ON THE POD', Look.White], ['', Look.Dim], ['A SHORT OBBY OVER LAVA', Look.Soft], ['THE LAVA KEEPS RISING', Look.Soft], ['TOUCH IT AND YOU\'RE OUT', Look.Soft], ['REACH THE GOLD FLAG!', Look.Soft], ['', Look.Dim], ['1ST 300   2ND 200   REST 100', [[255, 214, 90, 255], [235, 170, 40, 255]]], ['BOLTS', Look.Dim]]
-    .forEach(([t, c], i) => P.line(TEXT, 128, 40 + i * 20, t, { scale: 1, colours: c }, true));
+  [['A SHORT OBBY OVER LAVA', Look.Soft], ['THE LAVA KEEPS RISING', Look.Soft], ['TOUCH IT AND YOU\'RE OUT', Look.Soft], ['REACH THE GOLD FLAG!', Look.Soft], ['1ST 300  2ND 200  REST 100 BOLTS', [[255, 214, 90, 255], [235, 170, 40, 255]]]]
+    .forEach(([t, c], i) => P.line(TEXT, 128, 40 + i * 18, t, { scale: 1, colours: c }, true));
+  // the PLAY button: poke the sign (VR) or click it (PC and phones)
+  P.fill(28, 150, 200, 64, [20, 120, 40, 255]); P.fill(32, 154, 192, 56, [40, 190, 70, 255]); P.fill(32, 154, 192, 4, [120, 240, 140, 255]);
+  P.line(TITLE, 128, 172, 'PLAY', { scale: 2, colours: [[255, 255, 255, 255], [220, 255, 225, 255]] }, true);
+  P.line(TEXT, 128, 228, 'POKE THE SIGN OR THE POD', { scale: 1, colours: Look.Dim }, true);
   P.show();
 }
 function lavaTitleRuns(T) {   // the pod's 3D title, now FLOOR IS LAVA: drawn to the same grid as MOD MENU WARS' was
@@ -9017,10 +9021,30 @@ function lavaTitleRuns(T) {   // the pod's 3D title, now FLOOR IS LAVA: drawn to
 }
 
 function traitorPress() { lavaPress(); }   // (the pod's PLAY: FLOOR IS LAVA now, not MOD MENU WARS)
-function updateTraitor(dt) { updateMmw(dt); try { updateLava(dt); } catch (e) { console.warn('floor is lava', e); } }
+function updateTraitor(dt) { updateMmw(dt); try { lavaSignPokes(); updateLava(dt); } catch (e) { console.warn('floor is lava', e); } }
 function onTraitor() { }
 function onTraitorDead() { }
-function traitorClick() { return false; }
+function lavaSignHit(origin, dir) {   // a ray against the sign the ape holds: the distance, or -1
+  const S = TR.stand; if (!S || !S.knife.visible) return -1;
+  const inv = S.knife.matrixWorld.clone().invert(), o = origin.clone().applyMatrix4(inv), d = origin.clone().add(dir).applyMatrix4(inv).sub(o);
+  if (Math.abs(d.z) < 1e-6) return -1;
+  const t = -o.z / d.z; if (t < 0) return -1;
+  const x = o.x + d.x * t, y = o.y + d.y * t;
+  return Math.abs(x) < 0.13 && Math.abs(y) < 0.13 ? origin.distanceTo(o.clone().add(d.multiplyScalar(t)).applyMatrix4(S.knife.matrixWorld)) : -1;
+}
+function traitorClick(origin, dir) {   // PC and phones: clicking the ape's sign is PLAY too
+  if (!origin || !dir) return false;
+  const t = lavaSignHit(origin, dir.clone().normalize()); if (t < 0 || t > 5) return false;
+  const wall = raycast(origin, dir.clone().normalize(), t); if (wall && wall.distance < t - 0.05) return false;
+  lavaPress(); return true;
+}
+function lavaSignPokes() {   // VR: a fingertip on the ape's sign is PLAY (once per touch)
+  const S = TR.stand; if (!renderer.xr.isPresenting || !S || !S.knife.visible) { LAVA.signTouch = false; return; }
+  const inv = S.knife.matrixWorld.clone().invert(); let hand = -1;
+  for (const i of [0, 1]) { const l = tips[i].clone().applyMatrix4(inv); if (Math.abs(l.x) < 0.14 && Math.abs(l.y) < 0.14 && Math.abs(l.z) < 0.05) { hand = i; break; } }
+  if (hand >= 0 && !LAVA.signTouch) { haptic(hand, 0.5, 60); lavaPress(); }
+  LAVA.signTouch = hand >= 0;
+}
 
 // ===== v46: the glue: each frame, each click, each message (the owner's tools, knives, TRAITOR)
 function updateV46(dt, xr) {
