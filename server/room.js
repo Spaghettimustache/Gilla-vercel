@@ -57,6 +57,30 @@ function eventMessage(code) {
 function isBanned(conn, device) {
   return (device && bannedDevices.get(device)) || (conn.ip && bannedIps.get(conn.ip)) || '';
 }
+// ===== FLOOR IS LAVA: a round per room. PLAY starts a 6 s countdown (anyone pressing PLAY in it, or in the round's first
+//       20 s, is in); the lava then rises for up to 150 s. Out = touched the lava; done = reached the flag (in order, with
+//       bolts: 300, 200, then 100). Over when time's up or nobody's left climbing; the room's told each change.
+const LAVA_COUNTDOWN = 6000, LAVA_LENGTH = 150000, LAVA_LATE = 20000, LAVA_PRIZES = [300, 200, 100];
+const lavaRounds = new Map();   // room code -> { phase, round, startsAt, endsAt, overAt, players: Map(id -> { state, place }) }
+let lavaRoundNo = 0;
+function lavaMessage(code) {
+  const L = lavaRounds.get(code), now = Date.now();
+  if (!L) return { t: 'lava', phase: 0, round: 0, players: [] };
+  return { t: 'lava', phase: L.phase, round: L.round, startsLeft: L.startsAt - now, endsLeft: L.endsAt - now, players: [...L.players].map(([id, s]) => [id, s.state, s.place]) };
+}
+function lavaTell(code) { queuePublish(topicFor(code), lavaMessage(code)); }
+function lavaDrop(p) {   // someone's gone (left the room or the server): out of the round
+  const L = lavaRounds.get(p.room); if (!L || !L.players.has(p.id)) return;
+  const me = L.players.get(p.id); if (me.state === 'in') { L.players.delete(p.id); lavaTell(p.room); }
+}
+function lavaTick(now) {
+  for (const [code, L] of lavaRounds) {
+    if (!roomPlayers(code).length) { lavaRounds.delete(code); continue; }
+    if (L.phase === 1 && now >= L.startsAt) { L.phase = 2; lavaTell(code); }
+    else if (L.phase === 2 && (now >= L.endsAt || ![...L.players.values()].some(s => s.state === 'in'))) { L.phase = 3; L.overAt = now; lavaTell(code); }
+    else if (L.phase === 3 && now - L.overAt > 9000) { lavaRounds.delete(code); lavaTell(code); }
+  }
+}
 function publicPlayer(p) {
   return { title: isOwner(p) ? 'OWNER' : '', id: p.id, name: p.name, color: p.color, lv: p.lv, cos: p.cos, muted: p.muted, morph: p.morph, inv: p.inv, giant: p.giant, mon: p.mon, black: !!p.black, ghost666: !!p.ghost666 };
 }
@@ -156,6 +180,7 @@ function joinPlayer(conn, input, room) {
   if (typeof input.permOwner === 'boolean') p.permOwner = input.permOwner;
   players.set(conn.id, p);
   playersById.set(p.id, p);
+  if (oldRoom && oldRoom !== code) lavaDrop({ ...p, room: oldRoom });
   if (oldRoom && oldRoom !== code && roomOwners.get(oldRoom) === p.id) { roomOwners.delete(oldRoom); pickOwner(oldRoom); }
   if (oldRoom && oldRoom !== code) p.joinedAt = Date.now();
   if (!playersById.get(roomOwners.get(code)) || playersById.get(roomOwners.get(code)).room !== code) roomOwners.set(code, p.id);
@@ -165,6 +190,7 @@ function joinPlayer(conn, input, room) {
   if (!old || oldTopic !== topic) conn.subscribe(topic);
   sendWelcome(conn, p);
   if (roomEvents.has(code)) conn.send(eventMessage(code));
+  if (lavaRounds.has(code)) conn.send(lavaMessage(code));
   if (isNew || oldTopic !== topic) queuePublish(topic, { t: 'join', ...publicPlayer(p) }, { except: [conn.id] });
   else queuePublish(topic, { t: 'profile', id: p.id, name: p.name, color: p.color, lv: p.lv, cos: p.cos, mon: p.mon, black: !!p.black, ghost666: !!p.ghost666, title: isOwner(p) ? 'OWNER' : '' }, { except: [conn.id] });
   if (oldRoom && oldRoom !== code) publishModes(oldRoom, room);
@@ -178,6 +204,7 @@ function leavePlayer(conn, room) {
   if (tripod.active && (tripod.player === p.id || wasOwner)) { tripod.active = false; tripod.player = 0; tripod.line = []; sendToRoom(p.room, { t: 'tripodStop' }, conn.id); }
   else if (tripod.active) { tripod.line = tripod.line.filter(id => id !== p.id); sendToRoom(p.room, { t: 'tripodLine', line: [...tripod.line] }, conn.id); }
   for (const other of players.values()) if (other.tkBy === p.id) { other.tkBy = 0; other.conn.send({ t: 'tk', id: other.id, on: 0, v: [0, 0, 0] }); }
+  lavaDrop(p);
   players.delete(conn.id);
   playersById.delete(p.id);
   if (wasOwner) { roomOwners.delete(p.room); pickOwner(p.room); }
@@ -196,6 +223,7 @@ export const room = {
       realtimeRoom.publish(p.topic, { t: 'state', id: p.id, s: state }, { except: [p.connId] });
     }
     for (const p of players.values()) counts.set(p.room, (counts.get(p.room) || 0) + 1);
+    lavaTick(now);
     for (const [code, e] of roomEvents) if (e.until <= now || !counts.get(code)) { roomEvents.delete(code); realtimeRoom.publish(topicFor(code), { t: 'event', kind: '' }); }
     for (const [code, modes] of modeRooms) {
       const state = modes.monster;
@@ -425,6 +453,29 @@ export const room = {
       if (!isOwner(p) || !roomEvents.has(p.room)) return;
       roomEvents.delete(p.room);
       queuePublish(p.topic, { t: 'event', kind: '' });
+      return;
+    }
+    if (input.t === 'lavaJoin') {
+      let L = lavaRounds.get(p.room);
+      if (L && L.phase === 2 && now - L.startsAt > LAVA_LATE) { conn.send({ t: 'error', msg: 'LAVA ROUND ON: WAIT FOR THE NEXT' }); conn.send(lavaMessage(p.room)); return; }
+      if (!L || L.phase === 3) { L = { phase: 1, round: ++lavaRoundNo, startsAt: now + LAVA_COUNTDOWN, endsAt: now + LAVA_COUNTDOWN + LAVA_LENGTH, overAt: 0, players: new Map() }; lavaRounds.set(p.room, L); }
+      const me = L.players.get(p.id);
+      if (!me || me.state === 'left') L.players.set(p.id, { state: 'in', place: 0 });
+      lavaTell(p.room);
+      return;
+    }
+    if (input.t === 'lavaOut' || input.t === 'lavaDone' || input.t === 'lavaLeave') {
+      const L = lavaRounds.get(p.room), me = L && L.players.get(p.id);
+      if (!me || me.state !== 'in' || L.phase === 3) return;
+      if (input.t === 'lavaDone') {
+        if (L.phase !== 2 || now - L.startsAt < 8000) return;   // (nobody climbs it that fast)
+        const place = [...L.players.values()].filter(s => s.state === 'done').length + 1;
+        me.state = 'done'; me.place = place;
+        const n = LAVA_PRIZES[Math.min(place, LAVA_PRIZES.length) - 1];
+        conn.send({ t: 'gift', n, by: 'FLOOR IS LAVA' });
+      } else if (input.t === 'lavaOut') me.state = 'out';
+      else L.players.delete(p.id);
+      lavaTell(p.room);
       return;
     }
     if (input.t === 'announce') {   // the owner's announcement: everyone in the room (the owner too) gets the banner

@@ -4443,6 +4443,7 @@ const ModMenu = {
   pages() {
     try { if (mmwFighting()) return [{ title: 'MOD MENU WARS', items: MMW_ITEMS }]; } catch { }   // (MOD MENU WARS: its menu, and only that)
     const out = [];
+    if (LAVA.me) out.push({ title: 'FLOOR IS LAVA', items: [['Leave Game', 'lavaLeave']] });
     if (myRoom === 'MMWLOBBY') out.push({ title: 'MOD MENU WARS', items: [['Leave Lobby', 'mmwLeave']] });
     if (OWNER.on) out.push({ title: ({ mod: 'MOD', modeler: 'MODELER' })[OWNER.role] || 'OWNER', items: [...roleItems(), ['RGB', 'rgb']] });
     if (!OWNER.on && mmwFighting()) out.push({ title: 'MOD MENU WARS', items: MMW_ITEMS });
@@ -4480,7 +4481,7 @@ const ModMenu = {
     Look.rule(P.px, 256, 256, 10, 245, 30);
     if (p.keyboard) drawAnnounceKeys(P);
     else p.items.forEach(([label, key, val], i) => {
-      const action = key === 'teleportPlayer' || key === 'giveBolts' || key === 'teleportExperiment' || key === 'bringAll' || key === 'tripodToggle', mark = key === 'giveBolts' ? 'GIVE' : key === 'mfHuggyWuggy' ? (MORPH.mine === 'HuggyWuggy' ? 'ON / ONLY OWNER' : 'ONLY OWNER') : key === 'tripodToggle' ? (TRIPOD.active ? 'ON' : 'GO') : action ? 'GO' : key === 'teleportNone' ? '—' : (val !== undefined ? (MOD[key] === val ? 'ON' : 'OFF') : (ghostMenuOn(key) ? 'ON' : 'OFF'));
+      const action = key === 'teleportPlayer' || key === 'giveBolts' || key === 'lavaLeave' || key === 'teleportExperiment' || key === 'bringAll' || key === 'tripodToggle', mark = key === 'giveBolts' ? 'GIVE' : key === 'mfHuggyWuggy' ? (MORPH.mine === 'HuggyWuggy' ? 'ON / ONLY OWNER' : 'ONLY OWNER') : key === 'tripodToggle' ? (TRIPOD.active ? 'ON' : 'GO') : action ? 'GO' : key === 'teleportNone' ? '—' : (val !== undefined ? (MOD[key] === val ? 'ON' : 'OFF') : (ghostMenuOn(key) ? 'ON' : 'OFF'));
       const on = key === 'teleportPlayer' && remotes.has(val), y = 38 + i * 26;
       P.fill(10, y, 236, 22, on ? Look.PickedBand : (i & 1 ? Look.Band : Look.OtherBand));
       P.line(TEXT, 18, y + 8, label, { scale: 1, bold: on, colours: on ? Look.White : Look.Soft });
@@ -4501,6 +4502,7 @@ const ModMenu = {
     const i = Math.floor((py - 38) / 26), it = p.items[i]; if (!it) return;
     const [, key, val] = it;
     if (key === 'teleportPlayer') { teleportToPlayer(val); return; }
+    else if (key === 'lavaLeave') { lavaLeave(); return; }
     else if (key === 'giveBolts') {   // the owner gives that player 1000 bolts (the Bolt Shop's money, for items)
       const self = val === 'me', r = self ? { name: 'YOURSELF' } : remotes.get(val);
       if (!OWNER.on || OWNER.role !== 'owner' || !r || !net.open) { sfx('audio/Shop_Error.ogg', this.mesh.position, 0.5); Toast.show(1, 'GIVE 1000 BOLTS', !net.open ? 'NOT CONNECTED' : 'OWNER ONLY', true); return; }
@@ -8707,7 +8709,7 @@ function mmwPanel() {   // a mod menu, both sides (the ape reads the front, the 
   for (const turn of [0, Math.PI]) { const m = new THREE.Mesh(geo, pix.mat); m.rotation.y = turn; g.add(m); }
   g.userData.pix = pix; g.userData.drawn = false; return g;
 }
-function drawMmwPanel(P) {   // MOD MENU WARS' page, the way the game draws its mod menu
+function drawMmwPanel(P) { return lavaSign(P);   // (FLOOR IS LAVA's sign now; MOD MENU WARS' page below isn't drawn)
   P.look();
   P.line(TITLE, 128, 8, 'MOD MENU WARS', { scale: 2, colours: Look.White }, true);
   Look.rule(P.px, 256, 256, 10, 245, 30);
@@ -8791,8 +8793,231 @@ function updateMmw(dt) {
   }
 }
 // (TRAITOR's old names, for what still calls them)
-function traitorPress() { mmwPress(); }
-function updateTraitor(dt) { updateMmw(dt); }
+
+// ===== FLOOR IS LAVA (on MOD MENU WARS' old pod: its PLAY button). A short obby floating far off the map, over lava that
+//       rises. Everyone who presses PLAY within the countdown plays the same round (the server keeps the clock, so the lava
+//       and the moving platforms are the same for everyone). Touch the lava and you're out (to the island, to watch);
+//       reach the gold flag and you win bolts: 300 for 1st, 200 for 2nd, 100 after that. Offline, it's a round of your own.
+const LAVA = { fog: null, phase: 0, round: 0, startAt: 0, endsAt: 0, me: '', players: [], arena: null, placedRound: null, pressAt: 0, local: false, told: '', homeAt: 0, warned: false };
+const LAVA_RATE = 0.11, LAVA_FROM = -4, LAVA_CAP = 9.3, LAVA_COUNTDOWN = 6000, LAVA_LENGTH = 150000;
+// the course: [x, top, z, width, depth, what] (metres from the start pad's middle; it runs towards +z)
+const LAVA_COURSE = [
+  [0, 0, 0, 5, 5, 'start'], [0, 0.6, 4.2, 2.2, 2.2], [2.2, 1.3, 7.4, 1.8, 1.8], [0.4, 2.0, 10.4, 1.6, 1.6],
+  [-2.2, 2.6, 13.2, 1.8, 1.8, 'slide'], [-2.0, 3.4, 16.4, 1.5, 1.5], [0, 3.4, 18.6, 3, 1.6], [0, 6.4, 19.6, 3, 0.4, 'wall'],
+  [0, 6.4, 20.9, 3, 2.2], [2.6, 7.0, 23.8, 1.6, 1.6], [4.4, 7.8, 26.8, 1.5, 1.5, 'bob'], [2.0, 8.6, 29.8, 1.6, 1.6],
+  [0, 9.0, 33.0, 0.7, 4.0], [0, 9.6, 37.0, 1.6, 1.6], [0, 10.4, 40.6, 5, 5, 'finish'], [9, 15, 40.6, 6, 6, 'island'],
+];
+const LAVA_THICK = 0.5;
+function lavaOrigin() { const s = META.spawn.pos; return new V3(s[0] - 2600, s[1] + 30, s[2] + 2600); }
+function lavaCanvasTex(w, h, draw, repeat) { const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; if (repeat) { t.wrapS = t.wrapT = THREE.RepeatWrapping; } t.anisotropy = 4; return t; }
+function lavaBox(x, top, z, w, d, h = LAVA_THICK) { const g = new THREE.BoxGeometry(w, h, d); g.translate(x, top - h / 2, z); return g; }
+function lavaCol(geos) {   // a collision record for the game's physics (like a map cell's), from boxes
+  const parts = geos.map(g => g.index ? g.toNonIndexed() : g), n = parts.reduce((k, g) => k + g.attributes.position.count / 3, 0);
+  const pos = new Float32Array(n * 9); let o = 0; for (const g of parts) { pos.set(g.attributes.position.array, o); o += g.attributes.position.array.length; }
+  const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  const idx = new Uint32Array(n * 3); for (let i = 0; i < idx.length; i++) idx[i] = i; geo.setIndex(new THREE.BufferAttribute(idx, 1));
+  geo.computeBoundingBox(); const b = geo.boundingBox;
+  return { state: 'ready', bvh: new MeshBVH(geo, { maxLeafTris: 8 }), index: geo.index.array, slip: new Uint8Array(n), min: b.min.toArray(), max: b.max.toArray(), offset: null };
+}
+function buildLavaArena() {
+  if (LAVA.arena || !META || !META.spawn) return LAVA.arena;
+  const O = lavaOrigin(), root = new THREE.Group(); root.position.copy(O); scene.add(root);
+  // the look: dark basalt with glowing cracks, hazard stripes for what moves, gold for the finish
+  const rock = lavaCanvasTex(256, 256, (g, w, h) => {
+    g.fillStyle = '#2b2624'; g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 2200; i++) { const v = 30 + Math.random() * 40; g.fillStyle = `rgb(${v},${v - 4},${v - 8})`; g.fillRect(Math.random() * w, Math.random() * h, 2 + Math.random() * 6, 2 + Math.random() * 6); }
+    g.lineCap = 'round';
+    for (let i = 0; i < 9; i++) {   // cracks: dark, with a hot core
+      let x = Math.random() * w, y = Math.random() * h; const pts = [[x, y]];
+      for (let k = 0; k < 8; k++) { x += (Math.random() - 0.5) * 50; y += (Math.random() - 0.5) * 50; pts.push([x, y]); }
+      for (const [lw, col] of [[6, 'rgba(20,10,6,0.9)'], [2.5, 'rgba(255,110,20,0.85)'], [1, 'rgba(255,220,120,0.9)']]) { g.lineWidth = lw; g.strokeStyle = col; g.beginPath(); pts.forEach(([a, b], k) => k ? g.lineTo(a, b) : g.moveTo(a, b)); g.stroke(); }
+    }
+  }, true);
+  const stripes = lavaCanvasTex(128, 128, (g, w, h) => { g.fillStyle = '#ffb000'; g.fillRect(0, 0, w, h); g.fillStyle = '#1a1a1a'; for (let k = -w; k < w * 2; k += 32) { g.beginPath(); g.moveTo(k, 0); g.lineTo(k + 16, 0); g.lineTo(k + 16 - h, h); g.lineTo(k - h, h); g.closePath(); g.fill(); } }, true);
+  const goldT = lavaCanvasTex(128, 128, (g, w, h) => { const gr = g.createLinearGradient(0, 0, w, h); gr.addColorStop(0, '#fff1a0'); gr.addColorStop(0.5, '#e0a420'); gr.addColorStop(1, '#a86a00'); g.fillStyle = gr; g.fillRect(0, 0, w, h); g.strokeStyle = 'rgba(120,70,0,.6)'; g.lineWidth = 3; g.strokeRect(6, 6, w - 12, h - 12); }, true);
+  const mat = (map, rx, ry) => { const t = map.clone(); t.needsUpdate = true; t.repeat.set(rx, ry); return new THREE.MeshMatcapMaterial({ matcap, map: t }); };
+  const statics = [], movers = [];
+  for (const [x, top, z, w, d, what] of LAVA_COURSE) {
+    const h = what === 'wall' ? 3.0 : what === 'start' || what === 'finish' || what === 'island' ? 1.2 : LAVA_THICK;
+    const geo = lavaBox(x, top, z, w, d, h);
+    const m = new THREE.Mesh(geo, what === 'finish' ? mat(goldT, w / 2, d / 2) : what === 'slide' || what === 'bob' ? mat(stripes, w, d) : mat(rock, Math.max(w, d) / 2.5, Math.max(h, d) / 2.5));
+    root.add(m);
+    if (what === 'slide' || what === 'bob') movers.push({ what, mesh: m, col: lavaCol([geo.clone().translate(O.x, O.y, O.z)]), x, top, z, w, d, offset: new V3() });
+    else statics.push(geo.clone().translate(O.x, O.y, O.z));
+  }
+  // the climbing wall's holds (bumps to push on), and the beam's little end posts
+  for (let i = 0; i < 14; i++) { const hold = new THREE.Mesh(new THREE.SphereGeometry(0.09 + Math.random() * 0.05, 8, 6), new THREE.MeshMatcapMaterial({ matcap, color: [0xff5a2a, 0x3ad0ff, 0xffd23a, 0x5aff6a][i % 4] })); hold.position.set(-1.2 + Math.random() * 2.4, 3.7 + (i / 14) * 2.5, 19.38); root.add(hold); }
+  // the finish: a flag on a pole, a ring of light, and the words
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 3.2, 10), new THREE.MeshMatcapMaterial({ matcap, color: 0xdddddd })); pole.position.set(1.8, 10.4 + 1.6, 42.2); root.add(pole);
+  const flagGeo = new THREE.PlaneGeometry(1.4, 0.9, 14, 6), flagBase = flagGeo.attributes.position.array.slice();
+  const flag = new THREE.Mesh(flagGeo, new THREE.MeshMatcapMaterial({ matcap, map: lavaCanvasTex(256, 160, (g, w, h) => { const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, '#ffe680'); gr.addColorStop(1, '#e09a00'); g.fillStyle = gr; g.fillRect(0, 0, w, h); g.fillStyle = '#7a4200'; g.font = 'bold 54px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('FINISH', w / 2, h / 2); }), side: THREE.DoubleSide }));
+  flag.position.set(1.8 - 0.75, 10.4 + 2.75, 42.2); root.add(flag);
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(2.1, 0.06, 8, 48), new THREE.MeshBasicMaterial({ color: 0xffd040, transparent: true, opacity: 0.85, fog: false })); ring.rotation.x = Math.PI / 2; ring.position.set(0, 10.45, 40.6); root.add(ring);
+  // signs: the name over the start, and the island
+  const sign = (text, sub, w, x, y, z, rotY) => {
+    const t = lavaCanvasTex(1024, 300, (g, cw, ch) => { g.fillStyle = 'rgba(20,8,4,0.85)'; g.fillRect(0, 0, cw, ch); g.strokeStyle = '#ff7a1a'; g.lineWidth = 10; g.strokeRect(5, 5, cw - 10, ch - 10);
+      const gr = g.createLinearGradient(0, 40, 0, 200); gr.addColorStop(0, '#ffe066'); gr.addColorStop(1, '#ff4a10'); g.fillStyle = gr; g.font = '900 130px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, cw / 2, 120);
+      let fs = 46; g.font = 'bold ' + fs + 'px sans-serif'; while (g.measureText(sub).width > cw - 60 && fs > 16) { fs -= 2; g.font = 'bold ' + fs + 'px sans-serif'; }   // (the line fits the sign)
+      g.fillStyle = '#ffd9b0'; g.fillText(sub, cw / 2, 240); });
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, w * 300 / 1024), new THREE.MeshBasicMaterial({ map: t, transparent: true, side: THREE.DoubleSide, fog: false })); m.position.set(x, y, z); m.rotation.y = rotY; root.add(m);
+  };
+  sign('FLOOR IS LAVA', 'CLIMB TO THE GOLD FLAG. DON\'T TOUCH THE LAVA!', 5, 0, 4.6, 6.5, Math.PI);
+  sign('ASH ISLAND', 'YOU GOT BURNED. WATCH THE REST!', 4, 9, 17.6, 43.4, Math.PI);
+  // the lava: a moving, glowing shader (no lights needed), and embers rising off it
+  const lavaMat = new THREE.ShaderMaterial({
+    uniforms: { t: { value: 0 } }, fog: false,
+    vertexShader: 'varying vec2 vUv; varying vec3 vW; void main(){ vUv = uv; vec4 w = modelMatrix * vec4(position,1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
+    fragmentShader: `varying vec2 vUv; varying vec3 vW; uniform float t;
+      float h(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7))) * 43758.5453); }
+      float n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f); return mix(mix(h(i),h(i+vec2(1,0)),f.x), mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x), f.y); }
+      float fbm(vec2 p){ float v = 0.0, a = 0.5; for (int k = 0; k < 5; k++){ v += a * n(p); p = p * 2.03 + vec2(1.7, 9.2); a *= 0.5; } return v; }
+      void main(){
+        vec2 p = vW.xz * 0.18;
+        float flow = fbm(p + vec2(t * 0.05, t * 0.03) + fbm(p * 1.7 - t * 0.04) * 1.6);
+        float crust = smoothstep(0.42, 0.62, fbm(p * 1.3 + vec2(-t * 0.02, t * 0.015)));
+        vec3 hot = mix(vec3(1.0, 0.32, 0.02), vec3(1.0, 0.85, 0.3), smoothstep(0.45, 0.85, flow));
+        vec3 col = mix(hot, vec3(0.16, 0.04, 0.02), crust * 0.85);
+        col += vec3(1.0, 0.5, 0.1) * pow(1.0 - crust, 3.0) * 0.25 * (0.6 + 0.4 * sin(t * 2.0 + flow * 9.0));
+        gl_FragColor = vec4(col, 1.0);
+      }`,
+  });
+  const lava = new THREE.Mesh(new THREE.PlaneGeometry(150, 150), lavaMat); lava.rotation.x = -Math.PI / 2; lava.position.set(0, LAVA_FROM, 20); lava.frustumCulled = false; root.add(lava);
+  const N = 260, ep = new Float32Array(N * 3), emb = new THREE.BufferGeometry(); emb.setAttribute('position', new THREE.BufferAttribute(ep, 3));
+  const life = new Float32Array(N); for (let i = 0; i < N; i++) { life[i] = Math.random(); ep[i * 3] = (Math.random() - 0.5) * 40; ep[i * 3 + 2] = Math.random() * 50 - 5; }
+  const embers = new THREE.Points(emb, new THREE.PointsMaterial({ color: 0xffa040, size: 0.12, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false, fog: false })); embers.frustumCulled = false; root.add(embers);
+  // into the physics: the still parts as one, each moving one with its own offset (like the map's doors)
+  colCells.set('lava:course', lavaCol(statics));
+  movers.forEach((m, i) => { m.col.offset = m.offset; colCells.set('lava:mover' + i, m.col); });
+  LAVA.arena = { O, root, lava, lavaMat, embers, life, movers, flag, flagBase, ring, lavaY: LAVA_FROM };
+  return LAVA.arena;
+}
+const lavaPart = what => LAVA_COURSE.find(c => c[5] === what);
+function lavaSpot(what, i = 0) {   // where to stand: on the start pad (side by side), on the island, at the finish
+  const A = buildLavaArena(); if (!A) return null; const c = lavaPart(what);
+  const col = i % 4, row = Math.floor(i / 4) % 3;
+  const local = new V3(c[0] - 1.5 + col, c[1] + 0.05, c[2] - 1 + row);
+  return { pos: A.O.clone().add(local).toArray(), fwd: [0, 0, 1] };
+}
+function lavaHere(p) { const A = LAVA.arena; return !!A && Math.abs(p.x - A.O.x - 2) < 60 && Math.abs(p.z - A.O.z - 20) < 60 && p.y > A.O.y - 30 && p.y < A.O.y + 40; }
+function lavaLevel(now = performance.now()) {
+  if (LAVA.phase === 2 || LAVA.phase === 3) { const s = Math.max(0, Math.min(now, LAVA.endsAt || now) - LAVA.startAt) / 1000; return Math.min(LAVA_CAP, LAVA_FROM + s * LAVA_RATE); }
+  return LAVA_FROM;
+}
+function lavaPress() {   // the pod's PLAY button
+  if (clock.t - LAVA.pressAt < 0.8) return; LAVA.pressAt = clock.t;
+  const at = TR.stand ? TR.stand.buttonAt : headWorld();
+  sfx('audio/Gilla_ButtonPress_1.ogg', at, 0.8);
+  if (LAVA.me === 'in') return;
+  if (!buildLavaArena()) return;
+  if (net.open) { net.send({ t: 'lavaJoin' }); return; }
+  // offline: a round of your own
+  LAVA.local = true;
+  onLava({ t: 'lava', phase: 1, round: -Math.floor(Math.random() * 1e9), startsLeft: LAVA_COUNTDOWN, endsLeft: LAVA_COUNTDOWN + LAVA_LENGTH, players: [[myId, 'in', 0]] });
+}
+function lavaSend(t) { if (LAVA.local) return lavaLocal(t); if (net.open) net.send({ t }); }
+function lavaLocal(t) {   // offline, the client plays the server's part
+  const me = LAVA.players.find(p => p[0] === myId); if (!me) return;
+  if (t === 'lavaOut' || t === 'lavaLeave') me[1] = t === 'lavaOut' ? 'out' : 'left';
+  if (t === 'lavaDone') { me[1] = 'done'; me[2] = 1; Coins.addBolts(300); Toast.show(1, '+300 BOLTS', 'FOR WINNING FLOOR IS LAVA', false); }
+  onLava({ t: 'lava', phase: 3, round: LAVA.round, startsLeft: 0, endsLeft: 0, players: LAVA.players });
+}
+function onLava(m) {
+  const now = performance.now(), was = LAVA.phase;
+  LAVA.phase = m.phase | 0; LAVA.round = m.round;
+  if (m.startsLeft !== undefined && LAVA.phase >= 1 && LAVA.phase <= 2) LAVA.startAt = now + m.startsLeft;
+  if (m.endsLeft !== undefined && LAVA.phase >= 1 && LAVA.phase <= 2) LAVA.endsAt = now + m.endsLeft;
+  if (LAVA.phase === 3 && was !== 3) LAVA.endsAt = Math.min(LAVA.endsAt || now, now);
+  LAVA.players = (m.players || []).map(p => [...p]);
+  const mine = LAVA.players.find(p => p[0] === myId), state = mine ? mine[1] : '';
+  if (state === 'in' && LAVA.placedRound !== LAVA.round && LAVA.phase <= 2) {   // you're in: to the start pad
+    LAVA.placedRound = LAVA.round; LAVA.me = 'in'; LAVA.told = ''; LAVA.warned = false; LAVA.homeAt = 0;
+    for (const k of ['fly', 'fastFly', 'noclip', 'hover', 'noGrav', 'lowGrav', 'upside', 'superJump', 'platforms']) MOD[k] = false;   // (no cheating the course)
+    const s = lavaSpot('start', LAVA.players.filter(p => p[1] === 'in').findIndex(p => p[0] === myId)); if (s) teleport(s.pos, s.fwd);
+    Toast.show(2, 'FLOOR IS LAVA', 'CLIMB TO THE GOLD FLAG. DON\'T TOUCH THE LAVA!', false);
+  }
+  if (LAVA.phase === 3 && was !== 3 && LAVA.me) {   // over: the results, then home
+    const done = LAVA.players.filter(p => p[1] === 'done').sort((a, b) => a[2] - b[2]);
+    const name = id => id === myId ? 'YOU' : ((remotes.get(id) || {}).name || 'PLAYER').slice(0, 12);
+    Toast.show(2, 'FLOOR IS LAVA IS OVER', done.length ? done.slice(0, 3).map((p, i) => '#' + (i + 1) + ' ' + name(p[0])).join('   ') : 'THE LAVA GOT EVERYONE!', false);
+    sfx('audio/Shop_Sparkle.ogg', headWorld(), 0.9);
+    LAVA.homeAt = clock.t + 6;
+  }
+  if (LAVA.phase === 0 && LAVA.me) LAVA.homeAt = LAVA.homeAt || clock.t + 0.5;
+  if (ModMenu.open) ModMenu.draw();
+}
+function lavaHome() { LAVA.me = ''; LAVA.homeAt = 0; LAVA.local = false; if (!DEATH.on) { const s = baseSpawn(); teleport(s.pos, s.fwd); } if (ModMenu.open) ModMenu.draw(); }
+function lavaLeave() { if (LAVA.me === 'in') lavaSend('lavaLeave'); lavaHome(); Toast.show(1, 'FLOOR IS LAVA', 'YOU LEFT THE GAME', false); }
+const lavaTmp = { d: new V3() };
+function updateLava(dt) {
+  const A = LAVA.arena;
+  if (!A) { if (LAVA.phase || LAVA.me) buildLavaArena(); return; }
+  const now = performance.now(), T = clock.t, ph = (now - (LAVA.startAt || 0)) / 1000;
+  // the lava, the embers, the flag, the moving platforms (all on the round's clock, so everyone's agree)
+  const y = lavaLevel(now); A.lavaY = y; A.lava.position.y = y; A.lavaMat.uniforms.t.value = T;
+  const E = A.embers.geometry.attributes.position.array;
+  for (let i = 0; i < A.life.length; i++) { A.life[i] += dt * (0.25 + (i % 7) * 0.04); if (A.life[i] > 1) { A.life[i] = 0; E[i * 3] = (Math.random() - 0.5) * 40; E[i * 3 + 2] = Math.random() * 50 - 5; } E[i * 3 + 1] = y + A.life[i] * 6; E[i * 3] += Math.sin(T * 2 + i) * dt * 0.3; }
+  A.embers.geometry.attributes.position.needsUpdate = true;
+  const fp = A.flag.geometry.attributes.position.array;
+  for (let i = 0; i < fp.length; i += 3) { const u = (A.flagBase[i] + 0.7) / 1.4; fp[i + 2] = A.flagBase[i + 2] + Math.sin(T * 5 - u * 6) * 0.12 * u; }
+  A.flag.geometry.attributes.position.needsUpdate = true; A.flag.geometry.computeVertexNormals();
+  A.ring.material.opacity = 0.55 + 0.35 * Math.sin(T * 3);
+  const head = headWorld();
+  // over the course, a hot red-brown sky (saved and put back, like the caves' and the water's)
+  const inside = lavaHere(head);
+  if (inside && !LAVA.fog && scene.fog) { LAVA.fog = { c: scene.fog.color.clone(), d: scene.fog.density, b: scene.background && scene.background.clone ? scene.background.clone() : scene.background }; scene.fog.color.setRGB(0.12, 0.035, 0.02); scene.fog.density = 0.012; if (scene.background && scene.background.isColor) scene.background.copy(scene.fog.color); }
+  else if (!inside && LAVA.fog) { scene.fog.color.copy(LAVA.fog.c); scene.fog.density = LAVA.fog.d; scene.background = LAVA.fog.b; LAVA.fog = null; }
+  for (const m of A.movers) {
+    const before = m.offset.clone();
+    if (m.what === 'slide') m.offset.set(Math.sin(ph * Math.PI * 2 / 6) * 1.4, 0, 0); else m.offset.set(0, Math.sin(ph * Math.PI * 2 / 5) * 0.6, 0);
+    m.mesh.position.copy(m.offset);
+    // standing on it: it carries you (and your hands)
+    const top = A.O.y + m.top + before.y, cx = A.O.x + m.x + before.x, cz = A.O.z + m.z + before.z;
+    if (LAVA.me === 'in' && !waitingSpawn && Math.abs(head.x - cx) < m.w / 2 + 0.3 && Math.abs(head.z - cz) < m.d / 2 + 0.3 && head.y > top && head.y < top + 2.2) {
+      const d = lavaTmp.d.copy(m.offset).sub(before);
+      if (d.lengthSq() > 0 && d.lengthSq() < 0.25) { rig.position.add(d); for (const v of [gorilla.lastHead, gorilla.lastLeft, gorilla.lastRight, gorilla.lastPosition]) v.add(d); }
+    }
+  }
+  if (LAVA.homeAt && clock.t > LAVA.homeAt) { lavaHome(); return; }
+  if (LAVA.me !== 'in' || waitingSpawn) return;
+  // the countdown, then GO
+  if (LAVA.phase === 1) { const left = Math.ceil((LAVA.startAt - now) / 1000); if (left > 0 && LAVA.told !== 'c' + left) { LAVA.told = 'c' + left; Toast.show(1, 'FLOOR IS LAVA', 'THE LAVA RISES IN ' + left, false); sfx('audio/Shop_Click.ogg', head, 0.6); } }
+  if (LAVA.phase === 2 && LAVA.told !== 'go') { LAVA.told = 'go'; Toast.show(2, 'THE FLOOR IS LAVA!', 'GO GO GO! CLIMB!', true); sfx('audio/Gilla_SplashGo.ogg', head, 0.9); }
+  if (!lavaHere(head)) { lavaSend('lavaLeave'); LAVA.me = ''; LAVA.local = false; return; }   // (somewhere else now: out of the game)
+  const feet = head.y - 1.0;
+  if (LAVA.phase === 2 && !LAVA.warned && feet - y < 1.5) { LAVA.warned = true; Toast.show(1, 'HOT HOT HOT', 'THE LAVA\'S RIGHT BELOW YOU!', true); }
+  if (head.y - 0.45 < y) {   // burned
+    LAVA.me = 'out'; lavaSend('lavaOut');
+    Toast.show(2, 'BURNED!', 'YOU TOUCHED THE LAVA. WATCH FROM ASH ISLAND', true); sfx('audio/Shop_Error.ogg', head, 0.9); haptic(0, 1, 200); haptic(1, 1, 200);
+    const s = lavaSpot('island', Math.floor(Math.random() * 6)); if (s) teleport(s.pos, s.fwd);
+    return;
+  }
+  const f = lavaPart('finish'), fx = A.O.x + f[0], fz = A.O.z + f[2], ftop = A.O.y + f[1];
+  if (Math.abs(head.x - fx) < f[3] / 2 && Math.abs(head.z - fz) < f[4] / 2 && head.y > ftop && head.y < ftop + 3) {   // made it
+    LAVA.me = 'done'; lavaSend('lavaDone');
+    Toast.show(2, 'YOU MADE IT!', 'YOU BEAT THE LAVA!', false); sfx('audio/Shop_Sparkle.ogg', head, 1); haptic(1, 0.6, 120);
+  }
+}
+function lavaSign(P) {   // the sign the ape by the pod holds (where MOD MENU WARS' mod menu was)
+  P.look();
+  P.line(TITLE, 128, 8, 'FLOOR IS LAVA', { scale: 2, colours: [[255, 210, 80, 255], [255, 120, 30, 255]] }, true);
+  Look.rule(P.px, 256, 256, 10, 245, 30);
+  [['PRESS PLAY ON THE POD', Look.White], ['', Look.Dim], ['A SHORT OBBY OVER LAVA', Look.Soft], ['THE LAVA KEEPS RISING', Look.Soft], ['TOUCH IT AND YOU\'RE OUT', Look.Soft], ['REACH THE GOLD FLAG!', Look.Soft], ['', Look.Dim], ['1ST 300   2ND 200   REST 100', [[255, 214, 90, 255], [235, 170, 40, 255]]], ['BOLTS', Look.Dim]]
+    .forEach(([t, c], i) => P.line(TEXT, 128, 40 + i * 20, t, { scale: 1, colours: c }, true));
+  P.show();
+}
+function lavaTitleRuns(T) {   // the pod's 3D title, now FLOOR IS LAVA: drawn to the same grid as MOD MENU WARS' was
+  const c = document.createElement('canvas'); c.width = T.w; c.height = T.h; const g = c.getContext('2d');
+  g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  let size = T.h * 1.2; g.font = `900 ${size}px sans-serif`;
+  while (g.measureText('FLOOR IS LAVA').width > T.w * 0.98 && size > 4) { size -= 1; g.font = `900 ${size}px sans-serif`; }
+  g.fillText('FLOOR IS LAVA', T.w / 2, T.h / 2 + 1);
+  const d = g.getImageData(0, 0, T.w, T.h).data, runs = [];
+  for (let r = 0; r < T.h; r++) { let c0 = -1; for (let x = 0; x <= T.w; x++) { const on = x < T.w && d[((T.h - 1 - r) * T.w + x) * 4 + 3] > 110; if (on && c0 < 0) c0 = x; if (!on && c0 >= 0) { runs.push([r, c0, x]); c0 = -1; } } }
+  return runs;
+}
+
+function traitorPress() { lavaPress(); }   // (the pod's PLAY: FLOOR IS LAVA now, not MOD MENU WARS)
+function updateTraitor(dt) { updateMmw(dt); try { updateLava(dt); } catch (e) { console.warn('floor is lava', e); } }
 function onTraitor() { }
 function onTraitorDead() { }
 function traitorClick() { return false; }
@@ -8815,6 +9040,7 @@ function v46Click(origin, dir) { if (tripodClick(origin, dir)) return true; if (
 function onV46Net(m) {
   if (m.t === 'traitor') return onTraitor(m);
   if (m.t === 'mmw') return onMmw(m);
+  if (m.t === 'lava') return onLava(m);
   if (m.t === 'shotYou' || m.t === 'gunFire' || m.t === 'drops' || m.t === 'carry') return onGunNet(m);
   if (m.t === 'tDead') return onTraitorDead(m);
   if (m.t === 'event') return onEvent(m);
@@ -10892,7 +11118,8 @@ function dreadStep(dt) {
 const MMWT32 = { mesh: null };
 function mmwPodTitle() {
   if (MMWT32.mesh || !META || !META.mmwTitle) return;
-  const T = META.mmwTitle, W = T.w, H = T.h, px = T.px, D = T.depth, x0 = W * px / 2;
+  let T = META.mmwTitle; try { T = { ...T, runs: lavaTitleRuns(T) }; } catch (e) { console.warn('pod title', e); }   // (FLOOR IS LAVA, in MOD MENU WARS' letters)
+  const W = T.w, H = T.h, px = T.px, D = T.depth, x0 = W * px / 2;
   const on = new Uint8Array(W * H); for (const [r, a, b] of T.runs) on.fill(1, r * W + a, r * W + b);
   const at = (r, c) => r >= 0 && r < H && c >= 0 && c < W && on[r * W + c] === 1;
   const v = [], X = c => x0 - c * px;   // read from the pod's front, so mirrored in its own frame (like PodTitle)
@@ -12418,7 +12645,7 @@ function onNet(m) {
     case 'chat': addChatMessage(m.id, m.name, m.text); break;
     case 'cape': { const r = remotes.get(m.id); if (r) setCape(r.ape, !!m.on); break; }
     case 'announce': onAnnounce(m); break;
-    case 'gift': { const n = Math.max(0, Math.min(100000, Math.floor(Number(m.n) || 0))); if (!n) break; Coins.addBolts(n); sfx('audio/Shop_Toggle.ogg', headWorld(), 0.7); Toast.show(1, '+' + n.toLocaleString('en-US') + ' BOLTS', 'FROM THE OWNER', false); break; }
+    case 'gift': { const n = Math.max(0, Math.min(100000, Math.floor(Number(m.n) || 0))); if (!n) break; Coins.addBolts(n); sfx('audio/Shop_Toggle.ogg', headWorld(), 0.7); Toast.show(1, '+' + n.toLocaleString('en-US') + ' BOLTS', m.by === 'FLOOR IS LAVA' ? 'FLOOR IS LAVA PRIZE' : 'FROM THE OWNER', false); break; }
     case 'ownerBringAll': teleportToExperiment9000(); Toast.show(1, 'OWNER TELEPORT', 'BROUGHT TO EXPERIMENT 9000', false); break;
     case 'tripodStart': setTripodMode(true, Number(m.player) || 0, m.line); break;
     case 'tripodStop': setTripodMode(false, 0); break;
@@ -12430,7 +12657,7 @@ function onNet(m) {
     case 'mon': case 'monOwner': case 'monKill': case 'doorBlow': onMonsterNet(m); break;
     case 'gore': case 'grab': case 'drop': case 'rip': case 'tear': case 'hit': case 'challenge': case 'banned': case 'outdated': case 'name': onPlayNet(m); break;
     case 'piece': case 'cut': onPieceNet(m); break;
-    case 'owner': case 'ownerTool': case 'smite': case 'freeze': case 'tk': case 'tkPos': case 'cutYou': case 'knife': case 'knives': case 'stabbed': case 'monsterDown': case 'traitor': case 'tDead': case 'kblood': case 'noMods': case 'zapped': case 'ownerDevice': case 'badge': case 'event': case 'mmw': case 'shotYou': case 'gunFire': case 'drops': case 'carry': onV46Net(m); break;
+    case 'owner': case 'ownerTool': case 'smite': case 'freeze': case 'tk': case 'tkPos': case 'cutYou': case 'knife': case 'knives': case 'stabbed': case 'monsterDown': case 'traitor': case 'tDead': case 'kblood': case 'noMods': case 'zapped': case 'ownerDevice': case 'badge': case 'event': case 'mmw': case 'lava': case 'shotYou': case 'gunFire': case 'drops': case 'carry': onV46Net(m); break;
     case 'morph': onMorphNet(m); break;
     case 'kicked': onKicked(m); break;
     case 'smitten': onSmitten(m); break;
