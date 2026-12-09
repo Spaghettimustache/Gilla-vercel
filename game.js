@@ -4458,7 +4458,8 @@ const ModMenu = {
     try { if (TROLL.on && worn('TrollMenu')) out.push({ title: 'ULTIMATE TROLL', items: TROLL_ITEMS }); } catch { }   // (paid: the server says who has it)
     if (worn('SizeMenu')) out.push({ title: 'SIZE', items: [0.25, 0.5, 1, 1.5, 2].map(s => [s + 'x Size', 'size', s]) });
     const split = [];
-    for (const p of out) for (let k = 0; k < p.items.length; k += 7) split.push({ title: p.items.length > 7 ? p.title + ' ' + (k / 7 + 1) + '/' + Math.ceil(p.items.length / 7) : p.title, items: p.items.slice(k, k + 7) });
+    for (const p of out) if (p.keyboard) split.push(p); else for (let k = 0; k < p.items.length; k += 7) split.push(   // (the ANNOUNCE keyboard: a page of its own, never split)
+      { title: p.items.length > 7 ? p.title + ' ' + (k / 7 + 1) + '/' + Math.ceil(p.items.length / 7) : p.title, items: p.items.slice(k, k + 7) });
     return split;
   },
   refresh() { if (this.open) this.draw(); this.apply(); },
