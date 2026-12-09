@@ -427,8 +427,8 @@ export const room = {
       queuePublish(p.topic, { t: 'event', kind: '' });
       return;
     }
-    if (input.t === 'giveBolts') {   // the owner gives a player 1000 bolts (no more than one gift a second)
-      const target = targetOf();
+    if (input.t === 'giveBolts') {   // the owner gives a player (or themselves) 1000 bolts, no more than one gift a second
+      const target = Number(input.id) === p.id ? p : targetOf();
       if (!isOwner(p) || !target || now - (p.giftAt || 0) < 1000) return;
       p.giftAt = now;
       target.conn.send({ t: 'gift', n: 1000, by: p.name });

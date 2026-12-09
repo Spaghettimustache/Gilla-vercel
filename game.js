@@ -4339,7 +4339,7 @@ const ModMenu = {
     if (GHOST_TROLL.unlocked) out.push({ title: 'GHOST TROLL', items: GHOST_TROLL_ITEMS });
     if (OWNER.on && OWNER.role === 'owner') {
       const readyPlayers = [...remotes.values()].filter(r => r.have);
-      out.push({ title: 'HUGGY WUGGY', items: [HUGGY_MORPH_ITEM] }, { title: 'TELEPORT TO', items: readyPlayers.length ? readyPlayers.map(r => [(r.name || 'PLAYER').slice(0, 17), 'teleportPlayer', r.id]) : [['NO PLAYERS', 'teleportNone']] }, { title: 'GIVE 1000 BOLTS', items: readyPlayers.length ? readyPlayers.map(r => [(r.name || 'PLAYER').slice(0, 17), 'giveBolts', r.id]) : [['NO PLAYERS', 'teleportNone']] }, { title: 'EXPERIMENT 9000', items: [['TELEPORT TO EXP 9000', 'teleportExperiment'], ['BRING ALL PLAYERS', 'bringAll']] }, { title: 'SURVIVE TRIPOD', items: [[TRIPOD.active ? 'END SURVIVE TRIPOD' : 'START SURVIVE TRIPOD', 'tripodToggle']] }, { title: 'EVENTS', items: EVENT_ITEMS }, { title: 'MORPH', items: MORPH_ITEMS }, { title: 'POWERS', items: POWER_ITEMS });
+      out.push({ title: 'HUGGY WUGGY', items: [HUGGY_MORPH_ITEM] }, { title: 'TELEPORT TO', items: readyPlayers.length ? readyPlayers.map(r => [(r.name || 'PLAYER').slice(0, 17), 'teleportPlayer', r.id]) : [['NO PLAYERS', 'teleportNone']] }, { title: 'GIVE 1000 BOLTS', items: [['YOURSELF', 'giveBolts', 'me'], ...readyPlayers.map(r => [(r.name || 'PLAYER').slice(0, 17), 'giveBolts', r.id])] }, { title: 'EXPERIMENT 9000', items: [['TELEPORT TO EXP 9000', 'teleportExperiment'], ['BRING ALL PLAYERS', 'bringAll']] }, { title: 'SURVIVE TRIPOD', items: [[TRIPOD.active ? 'END SURVIVE TRIPOD' : 'START SURVIVE TRIPOD', 'tripodToggle']] }, { title: 'EVENTS', items: EVENT_ITEMS }, { title: 'MORPH', items: MORPH_ITEMS }, { title: 'POWERS', items: POWER_ITEMS });
     }
     else if (NOMODS.on) return out;   // (your mod menu was taken away)
     if (SECRET_OWNER_MENU.unlocked && !NOMODS.on && !OWNER.on && !mmwFighting()) out.push({ title: 'OWNER MODS', items: SECRET_OWNER_ITEMS }, { title: 'MORPH', items: MORPH_ITEMS });
@@ -4389,11 +4389,12 @@ const ModMenu = {
     const [, key, val] = it;
     if (key === 'teleportPlayer') { teleportToPlayer(val); return; }
     else if (key === 'giveBolts') {   // the owner gives that player 1000 bolts (the Bolt Shop's money, for items)
-      const r = remotes.get(val);
+      const self = val === 'me', r = self ? { name: 'YOURSELF' } : remotes.get(val);
       if (!OWNER.on || OWNER.role !== 'owner' || !r || !net.open) { sfx('audio/Shop_Error.ogg', this.mesh.position, 0.5); Toast.show(1, 'GIVE 1000 BOLTS', !net.open ? 'NOT CONNECTED' : 'OWNER ONLY', true); return; }
-      net.send({ t: 'giveBolts', id: val });
+      net.send({ t: 'giveBolts', id: self ? myId : val });
       sfx('audio/Shop_Toggle.ogg', this.mesh.position, 0.6); haptic(1, 0.3, 30);
-      Toast.show(1, 'GAVE 1000 BOLTS', 'TO ' + (r.name || 'PLAYER').slice(0, 17), false); return;
+      if (!self) Toast.show(1, 'GAVE 1000 BOLTS', 'TO ' + (r.name || 'PLAYER').slice(0, 17), false);   // (yourself: the +1,000 says it)
+      return;
     }
     else if (key === 'teleportExperiment') { teleportToExperiment9000(); return; }
     else if (key === 'bringAll') {
