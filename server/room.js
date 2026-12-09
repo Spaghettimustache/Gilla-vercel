@@ -58,9 +58,9 @@ function isBanned(conn, device) {
   return (device && bannedDevices.get(device)) || (conn.ip && bannedIps.get(conn.ip)) || '';
 }
 // ===== FLOOR IS LAVA: a round per room. PLAY starts a 6 s countdown (anyone pressing PLAY in it, or in the round's first
-//       20 s, is in); the lava then rises for up to 150 s. Out = touched the lava; done = reached the flag (in order, with
-//       bolts: 300, 200, then 100). Over when time's up or nobody's left climbing; the room's told each change.
-const LAVA_COUNTDOWN = 6000, LAVA_LENGTH = 150000, LAVA_LATE = 20000, LAVA_PRIZES = [300, 200, 100];
+//       20 s, is in); the lava then rises, faster and faster, for up to 200 s. Out = touched the lava; done = reached the flag
+//       (in order, with bolts: 500, 300, then 150). Over when time's up or nobody's left climbing; the room's told each change.
+const LAVA_COUNTDOWN = 6000, LAVA_LENGTH = 200000, LAVA_LATE = 20000, LAVA_PRIZES = [500, 300, 150], LAVA_FASTEST = 40000;   // (six levels: nobody's up it in under 40 s)
 const lavaRounds = new Map();   // room code -> { phase, round, startsAt, endsAt, overAt, players: Map(id -> { state, place }) }
 let lavaRoundNo = 0;
 function lavaMessage(code) {
@@ -468,7 +468,7 @@ export const room = {
       const L = lavaRounds.get(p.room), me = L && L.players.get(p.id);
       if (!me || me.state !== 'in' || L.phase === 3) return;
       if (input.t === 'lavaDone') {
-        if (L.phase !== 2 || now - L.startsAt < 8000) return;   // (nobody climbs it that fast)
+        if (L.phase !== 2 || now - L.startsAt < LAVA_FASTEST) return;   // (nobody climbs it that fast)
         const place = [...L.players.values()].filter(s => s.state === 'done').length + 1;
         me.state = 'done'; me.place = place;
         const n = LAVA_PRIZES[Math.min(place, LAVA_PRIZES.length) - 1];

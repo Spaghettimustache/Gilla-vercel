@@ -8815,80 +8815,140 @@ function updateMmw(dt) {
 }
 // (TRAITOR's old names, for what still calls them)
 
-// ===== FLOOR IS LAVA (on MOD MENU WARS' old pod: its PLAY button). A short obby floating far off the map, over lava that
-//       rises. Everyone who presses PLAY within the countdown plays the same round (the server keeps the clock, so the lava
-//       and the moving platforms are the same for everyone). Touch the lava and you're out (to the island, to watch);
-//       reach the gold flag and you win bolts: 300 for 1st, 200 for 2nd, 100 after that. Offline, it's a round of your own.
-const LAVA = { fog: null, phase: 0, round: 0, startAt: 0, endsAt: 0, me: '', players: [], arena: null, placedRound: null, pressAt: 0, local: false, told: '', homeAt: 0, warned: false };
-const LAVA_RATE = 0.11, LAVA_FROM = -4, LAVA_CAP = 9.3, LAVA_COUNTDOWN = 6000, LAVA_LENGTH = 150000;
-// the course: [x, top, z, width, depth, what] (metres from the start pad's middle; it runs towards +z)
-const LAVA_COURSE = [
-  [0, 0, 0, 5, 5, 'start'], [0, 0.6, 4.2, 2.2, 2.2], [2.2, 1.3, 7.4, 1.8, 1.8], [0.4, 2.0, 10.4, 1.6, 1.6],
-  [-2.2, 2.6, 13.2, 1.8, 1.8, 'slide'], [-2.0, 3.4, 16.4, 1.5, 1.5], [0, 3.4, 18.6, 3, 1.6], [0, 6.4, 19.6, 3, 0.4, 'wall'],
-  [0, 6.4, 20.9, 3, 2.2], [2.6, 7.0, 23.8, 1.6, 1.6], [4.4, 7.8, 26.8, 1.5, 1.5, 'bob'], [2.0, 8.6, 29.8, 1.6, 1.6],
-  [0, 9.0, 33.0, 0.7, 4.0], [0, 9.6, 37.0, 1.6, 1.6], [0, 10.4, 40.6, 5, 5, 'finish'], [9, 15, 40.6, 6, 6, 'island'],
-];
-const LAVA_THICK = 0.5;
+// ===== FLOOR IS LAVA (on MOD MENU WARS' old pod: its PLAY button, and the sign the ape holds). A spiral tower of six levels
+//       round a slippery volcano, floating far off the map, over lava that rises faster and faster. Everyone who presses PLAY
+//       within the countdown (or the round's first 20 s) plays the same round: the server keeps the clock, so the lava and
+//       the moving and vanishing platforms are the same for everyone. Touch the lava and you're out (to the volcano's top,
+//       to watch); reach the gold flag and you win bolts: 500 for 1st, 300 for 2nd, 150 after that. Offline, a round alone.
+const LAVA = { fog: null, phase: 0, round: 0, startAt: 0, endsAt: 0, me: '', players: [], arena: null, placedRound: null, pressAt: 0, local: false, told: '', homeAt: 0, warned: false, level: 0, signTouch: false };
+const LAVA_FROM = -4, LAVA_COUNTDOWN = 6000, LAVA_LENGTH = 200000, LAVA_R = 10;
+const LAVA_LEVELS = ['WARM UP', 'MOVERS', 'THE TOWER', 'VANISHING', 'CRUMBLE', 'SKY BEAMS'];
+function lavaRise(s) { return LAVA_FROM + 0.12 * s + 0.0005 * s * s; }   // metres above the start pad, s seconds in: faster and faster
+// the course, the same for everyone: pieces round a circle of LAVA_R, climbing. w: across (towards the middle), len: along the
+// way you go, gap: the empty space before it, rise: how much higher its top is than the last one's
+function lavaCourse() {
+  const P = [], levelAt = [];
+  let a = 0, top = 0, lastLen = 5;
+  const put = (what, w, len, gap, rise, extra = {}) => {
+    a += (lastLen / 2 + gap + len / 2) / LAVA_R; top += rise; lastLen = len;
+    P.push({ what, a, r: LAVA_R, top, w, len, h: 0.5, ...extra });
+  };
+  const level = () => levelAt.push(P.length);
+  P.push({ what: 'start', a: 0, r: LAVA_R, top: 0, w: 5, len: 5, h: 1.2 });
+  level();   // 1 WARM UP: stepping stones, the gaps growing
+  [[2.0, 1.2, 0.6], [1.9, 1.4, 0.7], [1.8, 1.5, 0.7], [1.7, 1.6, 0.8], [1.6, 1.7, 0.8], [1.6, 1.8, 0.8]].forEach(([s, g, r]) => put('', s, s, g, r));
+  level();   // 2 MOVERS: sliding (along the way) and bobbing, fast
+  put('slide', 1.8, 1.8, 1.4, 0.8, { amp: 1.7, period: 3.0 }); put('', 1.5, 1.5, 1.5, 0.7);
+  put('bob', 1.7, 1.7, 1.5, 0.9, { amp: 0.9, period: 2.4 }); put('slide', 1.6, 1.6, 1.4, 0.8, { amp: 1.8, period: 2.6, phase: 1.3 });
+  put('bob', 1.6, 1.6, 1.4, 0.9, { amp: 1.0, period: 2.2, phase: 0.7 }); put('', 1.6, 1.6, 1.6, 0.8);
+  level();   // 3 THE TOWER: a wall, thin tall pillars, another wall
+  put('', 3, 1.8, 1.4, 0.6); put('wall', 3, 0.4, 0, 3.2, { h: 3.2 }); put('', 3, 1.6, 0, 0);
+  [[1.0, 1.3, 0.9], [0.9, 1.4, 0.9], [0.9, 1.5, 1.0], [0.8, 1.5, 0.9]].forEach(([s, g, r]) => put('pillar', s, s, g, r, { h: 7 }));
+  put('', 3, 1.6, 1.4, 0.6); put('wall', 3, 0.4, 0, 3.4, { h: 3.4 }); put('', 3, 1.6, 0, 0);
+  level();   // 4 VANISHING: there, then not (they flicker first)
+  [0, 0.7, 1.4, 2.1, 2.8, 3.5].forEach((ph, k) => put('blink', 1.8 - k * 0.05, 1.8 - k * 0.05, 1.5, 0.8, { on: 2.2, off: 1.3, phase: ph }));
+  level();   // 5 CRUMBLE: they shake and drop a moment after you land (and come back a few seconds later)
+  [[1.8, 1.4], [1.7, 1.5], [1.7, 1.6], [1.6, 1.6], [1.6, 1.7], [1.6, 1.7]].forEach(([s, g]) => put('crumble', s, s, g, 0.8));
+  level();   // 6 SKY BEAMS: narrow beams, long gaps, then the flag
+  put('beam', 0.5, 3.2, 1.6, 0.7); put('', 1.2, 1.2, 1.7, 0.7); put('beam', 0.45, 3.4, 1.7, 0.6);
+  put('', 1.1, 1.1, 1.8, 0.8); put('beam', 0.4, 3.6, 1.8, 0.6); put('', 1.1, 1.1, 1.9, 0.8);
+  put('finish', 5, 5, 1.6, 0.8, { h: 1.2 });
+  return { P, levelAt, top };
+}
+const LAVA_C = lavaCourse(), LAVA_CAP = LAVA_C.top - 1.2;
+const lavaFinish = () => LAVA_C.P[LAVA_C.P.length - 1];
+function lavaFrame(p) {   // a piece's middle, its way along (tangent) and its across (radial), in the arena's space
+  const radial = new V3(Math.cos(p.a), 0, Math.sin(p.a)), along = new V3(-Math.sin(p.a), 0, Math.cos(p.a));
+  return { at: radial.clone().multiplyScalar(p.r).setY(p.top), radial, along };
+}
 function lavaOrigin() { const s = META.spawn.pos; return new V3(s[0] - 2600, s[1] + 30, s[2] + 2600); }
 function lavaCanvasTex(w, h, draw, repeat) { const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; if (repeat) { t.wrapS = t.wrapT = THREE.RepeatWrapping; } t.anisotropy = 4; return t; }
-function lavaBox(x, top, z, w, d, h = LAVA_THICK) { const g = new THREE.BoxGeometry(w, h, d); g.translate(x, top - h / 2, z); return g; }
-function lavaCol(geos) {   // a collision record for the game's physics (like a map cell's), from boxes
+function lavaPieceGeo(p) {   // the piece's box, turned to face the way you go, its top at p.top
+  const F = lavaFrame(p), g = new THREE.BoxGeometry(p.w, p.h, p.len);
+  g.rotateY(-p.a); g.translate(F.at.x, p.top - p.h / 2, F.at.z); return g;
+}
+function lavaCol(geos, slipSides) {   // a collision record for the game's physics (like a map cell's), from boxes
   const parts = geos.map(g => g.index ? g.toNonIndexed() : g), n = parts.reduce((k, g) => k + g.attributes.position.count / 3, 0);
   const pos = new Float32Array(n * 9); let o = 0; for (const g of parts) { pos.set(g.attributes.position.array, o); o += g.attributes.position.array.length; }
   const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   const idx = new Uint32Array(n * 3); for (let i = 0; i < idx.length; i++) idx[i] = i; geo.setIndex(new THREE.BufferAttribute(idx, 1));
-  geo.computeBoundingBox(); const b = geo.boundingBox;
-  return { state: 'ready', bvh: new MeshBVH(geo, { maxLeafTris: 8 }), index: geo.index.array, slip: new Uint8Array(n), min: b.min.toArray(), max: b.max.toArray(), offset: null };
+  const slip = new Uint8Array(n);
+  if (slipSides) { const a = new V3(), b = new V3(), c = new V3(); for (let t = 0; t < n; t++) { a.fromArray(pos, t * 9); b.fromArray(pos, t * 9 + 3); c.fromArray(pos, t * 9 + 6); const nn = b.sub(a).cross(c.sub(a)).normalize(); if (Math.abs(nn.y) < 0.6) slip[t] = 255; } }   // (steep faces: nothing to grip)
+  geo.computeBoundingBox(); const bb = geo.boundingBox;
+  return { state: 'ready', bvh: new MeshBVH(geo, { maxLeafTris: 8 }), index: geo.index.array, slip, min: bb.min.toArray(), max: bb.max.toArray(), offset: null };
+}
+function lavaSignMesh(text, sub, w) {
+  const t = lavaCanvasTex(1024, 300, (g, cw) => {
+    g.fillStyle = 'rgba(20,8,4,0.85)'; g.fillRect(0, 0, cw, 300); g.strokeStyle = '#ff7a1a'; g.lineWidth = 10; g.strokeRect(5, 5, cw - 10, 290);
+    const gr = g.createLinearGradient(0, 40, 0, 200); gr.addColorStop(0, '#ffe066'); gr.addColorStop(1, '#ff4a10'); g.fillStyle = gr; g.textAlign = 'center'; g.textBaseline = 'middle';
+    let fs = 130; g.font = '900 ' + fs + 'px sans-serif'; while (g.measureText(text).width > cw - 60 && fs > 30) { fs -= 4; g.font = '900 ' + fs + 'px sans-serif'; } g.fillText(text, cw / 2, 120);
+    fs = 46; g.font = 'bold ' + fs + 'px sans-serif'; while (g.measureText(sub).width > cw - 60 && fs > 16) { fs -= 2; g.font = 'bold ' + fs + 'px sans-serif'; }
+    g.fillStyle = '#ffd9b0'; g.fillText(sub, cw / 2, 240);
+  });
+  return new THREE.Mesh(new THREE.PlaneGeometry(w, w * 300 / 1024), new THREE.MeshBasicMaterial({ map: t, transparent: true, side: THREE.DoubleSide, fog: false }));
 }
 function buildLavaArena() {
   if (LAVA.arena || !META || !META.spawn) return LAVA.arena;
   const O = lavaOrigin(), root = new THREE.Group(); root.position.copy(O); scene.add(root);
-  // the look: dark basalt with glowing cracks, hazard stripes for what moves, gold for the finish
+  // the look: dark basalt with glowing cracks; hazard stripes (moving), glowing cyan (vanishing), cracked red (crumbling), gold
   const rock = lavaCanvasTex(256, 256, (g, w, h) => {
     g.fillStyle = '#2b2624'; g.fillRect(0, 0, w, h);
     for (let i = 0; i < 2200; i++) { const v = 30 + Math.random() * 40; g.fillStyle = `rgb(${v},${v - 4},${v - 8})`; g.fillRect(Math.random() * w, Math.random() * h, 2 + Math.random() * 6, 2 + Math.random() * 6); }
     g.lineCap = 'round';
-    for (let i = 0; i < 9; i++) {   // cracks: dark, with a hot core
+    for (let i = 0; i < 9; i++) {
       let x = Math.random() * w, y = Math.random() * h; const pts = [[x, y]];
       for (let k = 0; k < 8; k++) { x += (Math.random() - 0.5) * 50; y += (Math.random() - 0.5) * 50; pts.push([x, y]); }
-      for (const [lw, col] of [[6, 'rgba(20,10,6,0.9)'], [2.5, 'rgba(255,110,20,0.85)'], [1, 'rgba(255,220,120,0.9)']]) { g.lineWidth = lw; g.strokeStyle = col; g.beginPath(); pts.forEach(([a, b], k) => k ? g.lineTo(a, b) : g.moveTo(a, b)); g.stroke(); }
+      for (const [lw, col] of [[6, 'rgba(20,10,6,0.9)'], [2.5, 'rgba(255,110,20,0.85)'], [1, 'rgba(255,220,120,0.9)']]) { g.lineWidth = lw; g.strokeStyle = col; g.beginPath(); pts.forEach(([p, q], k) => k ? g.lineTo(p, q) : g.moveTo(p, q)); g.stroke(); }
     }
   }, true);
   const stripes = lavaCanvasTex(128, 128, (g, w, h) => { g.fillStyle = '#ffb000'; g.fillRect(0, 0, w, h); g.fillStyle = '#1a1a1a'; for (let k = -w; k < w * 2; k += 32) { g.beginPath(); g.moveTo(k, 0); g.lineTo(k + 16, 0); g.lineTo(k + 16 - h, h); g.lineTo(k - h, h); g.closePath(); g.fill(); } }, true);
+  const glass = lavaCanvasTex(128, 128, (g, w, h) => { const gr = g.createLinearGradient(0, 0, w, h); gr.addColorStop(0, '#9ff6ff'); gr.addColorStop(1, '#1f8fd0'); g.fillStyle = gr; g.fillRect(0, 0, w, h); g.strokeStyle = 'rgba(255,255,255,0.8)'; g.lineWidth = 4; g.strokeRect(4, 4, w - 8, h - 8); g.beginPath(); g.moveTo(20, 30); g.lineTo(50, 18); g.stroke(); }, true);
+  const crack = lavaCanvasTex(128, 128, (g, w, h) => { g.fillStyle = '#5a1e14'; g.fillRect(0, 0, w, h); g.strokeStyle = '#ffb060'; g.lineWidth = 2; for (let i = 0; i < 6; i++) { g.beginPath(); let x = w / 2, y = h / 2; g.moveTo(x, y); for (let k = 0; k < 5; k++) { x += (Math.random() - 0.5) * 40; y += (Math.random() - 0.5) * 40; g.lineTo(x, y); } g.stroke(); } }, true);
   const goldT = lavaCanvasTex(128, 128, (g, w, h) => { const gr = g.createLinearGradient(0, 0, w, h); gr.addColorStop(0, '#fff1a0'); gr.addColorStop(0.5, '#e0a420'); gr.addColorStop(1, '#a86a00'); g.fillStyle = gr; g.fillRect(0, 0, w, h); g.strokeStyle = 'rgba(120,70,0,.6)'; g.lineWidth = 3; g.strokeRect(6, 6, w - 12, h - 12); }, true);
-  const mat = (map, rx, ry) => { const t = map.clone(); t.needsUpdate = true; t.repeat.set(rx, ry); return new THREE.MeshMatcapMaterial({ matcap, map: t }); };
-  const statics = [], movers = [];
-  for (const [x, top, z, w, d, what] of LAVA_COURSE) {
-    const h = what === 'wall' ? 3.0 : what === 'start' || what === 'finish' || what === 'island' ? 1.2 : LAVA_THICK;
-    const geo = lavaBox(x, top, z, w, d, h);
-    const m = new THREE.Mesh(geo, what === 'finish' ? mat(goldT, w / 2, d / 2) : what === 'slide' || what === 'bob' ? mat(stripes, w, d) : mat(rock, Math.max(w, d) / 2.5, Math.max(h, d) / 2.5));
+  const mat = (map, rx, ry, extra = {}) => { const t = map.clone(); t.needsUpdate = true; t.repeat.set(rx, ry); return new THREE.MeshMatcapMaterial({ matcap, map: t, ...extra }); };
+  const statics = [], dyn = [];
+  LAVA_C.P.forEach((p, i) => {
+    const geo = lavaPieceGeo(p), big = Math.max(p.w, p.len);
+    const m = new THREE.Mesh(geo, p.what === 'finish' ? mat(goldT, 2.5, 2.5) : p.what === 'slide' || p.what === 'bob' ? mat(stripes, p.w, p.len) : p.what === 'blink' ? mat(glass, 1, 1, { transparent: true }) : p.what === 'crumble' ? mat(crack, 1, 1) : mat(rock, big / 2.5, Math.max(p.h, big) / 2.5));
     root.add(m);
-    if (what === 'slide' || what === 'bob') movers.push({ what, mesh: m, col: lavaCol([geo.clone().translate(O.x, O.y, O.z)]), x, top, z, w, d, offset: new V3() });
-    else statics.push(geo.clone().translate(O.x, O.y, O.z));
-  }
-  // the climbing wall's holds (bumps to push on), and the beam's little end posts
-  for (let i = 0; i < 14; i++) { const hold = new THREE.Mesh(new THREE.SphereGeometry(0.09 + Math.random() * 0.05, 8, 6), new THREE.MeshMatcapMaterial({ matcap, color: [0xff5a2a, 0x3ad0ff, 0xffd23a, 0x5aff6a][i % 4] })); hold.position.set(-1.2 + Math.random() * 2.4, 3.7 + (i / 14) * 2.5, 19.38); root.add(hold); }
-  // the finish: a flag on a pole, a ring of light, and the words
-  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 3.2, 10), new THREE.MeshMatcapMaterial({ matcap, color: 0xdddddd })); pole.position.set(1.8, 10.4 + 1.6, 42.2); root.add(pole);
+    const world = geo.clone().translate(O.x, O.y, O.z);
+    if (['slide', 'bob', 'blink', 'crumble'].includes(p.what)) dyn.push({ i, p, mesh: m, col: lavaCol([world]), offset: new V3(), F: lavaFrame(p), fall: 0, vy: 0, touchedAt: -1, downUntil: 0 });
+    else statics.push(world);
+    if (p.what === 'wall') {   // holds on the climbing wall's face (the side you come from)
+      const F = lavaFrame(p);
+      for (let k = 0; k < 12; k++) {
+        const hold = new THREE.Mesh(new THREE.SphereGeometry(0.08 + Math.random() * 0.05, 8, 6), new THREE.MeshMatcapMaterial({ matcap, color: [0xff5a2a, 0x3ad0ff, 0xffd23a, 0x5aff6a][k % 4] }));
+        hold.position.copy(F.at).addScaledVector(F.along, -p.len / 2 - 0.02).addScaledVector(F.radial, (Math.random() - 0.5) * (p.w - 0.4)).setY(p.top - p.h + 0.3 + (k / 12) * (p.h - 0.5));
+        root.add(hold);
+      }
+    }
+  });
+  // the volcano in the middle: slippery obsidian (no climbing it to skip the course); its top is where the burned watch
+  const vTop = LAVA_C.top + 4, vR = 3.6, vGeo = new THREE.CylinderGeometry(vR, vR * 1.35, vTop + 14, 24, 1); vGeo.translate(0, (vTop - 14) / 2, 0);
+  const obsidian = lavaCanvasTex(256, 512, (g, w, h) => { g.fillStyle = '#121014'; g.fillRect(0, 0, w, h); for (let i = 0; i < 26; i++) { const x = Math.random() * w; g.strokeStyle = Math.random() < 0.5 ? 'rgba(255,120,20,0.6)' : 'rgba(255,190,60,0.75)'; g.lineWidth = 2 + Math.random() * 4; g.beginPath(); g.moveTo(x, 0); for (let y = 0; y <= h; y += 32) g.lineTo(x + Math.sin(y * Math.PI * 2 / h * 3 + i) * 6, y); g.stroke(); } }, true);   // (the wiggle repeats exactly top to bottom: no seam)
+  root.add(new THREE.Mesh(vGeo, mat(obsidian, 4, 2)));
+  const volcano = lavaCol([vGeo.clone().translate(O.x, O.y, O.z)], true);
+  // the finish: a flag, a ring of light; signs at the start and at each level
+  const f = lavaFinish(), FF = lavaFrame(f);
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 3.2, 10), new THREE.MeshMatcapMaterial({ matcap, color: 0xdddddd }));
+  const poleAt = FF.at.clone().addScaledVector(FF.radial, 1.8).addScaledVector(FF.along, 1.6); pole.position.copy(poleAt).setY(f.top + 1.6); root.add(pole);
   const flagGeo = new THREE.PlaneGeometry(1.4, 0.9, 14, 6), flagBase = flagGeo.attributes.position.array.slice();
   const flag = new THREE.Mesh(flagGeo, new THREE.MeshMatcapMaterial({ matcap, map: lavaCanvasTex(256, 160, (g, w, h) => { const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, '#ffe680'); gr.addColorStop(1, '#e09a00'); g.fillStyle = gr; g.fillRect(0, 0, w, h); g.fillStyle = '#7a4200'; g.font = 'bold 54px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('FINISH', w / 2, h / 2); }), side: THREE.DoubleSide }));
-  flag.position.set(1.8 - 0.75, 10.4 + 2.75, 42.2); root.add(flag);
-  const ring = new THREE.Mesh(new THREE.TorusGeometry(2.1, 0.06, 8, 48), new THREE.MeshBasicMaterial({ color: 0xffd040, transparent: true, opacity: 0.85, fog: false })); ring.rotation.x = Math.PI / 2; ring.position.set(0, 10.45, 40.6); root.add(ring);
-  // signs: the name over the start, and the island
-  const sign = (text, sub, w, x, y, z, rotY) => {
-    const t = lavaCanvasTex(1024, 300, (g, cw, ch) => { g.fillStyle = 'rgba(20,8,4,0.85)'; g.fillRect(0, 0, cw, ch); g.strokeStyle = '#ff7a1a'; g.lineWidth = 10; g.strokeRect(5, 5, cw - 10, ch - 10);
-      const gr = g.createLinearGradient(0, 40, 0, 200); gr.addColorStop(0, '#ffe066'); gr.addColorStop(1, '#ff4a10'); g.fillStyle = gr; g.font = '900 130px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, cw / 2, 120);
-      let fs = 46; g.font = 'bold ' + fs + 'px sans-serif'; while (g.measureText(sub).width > cw - 60 && fs > 16) { fs -= 2; g.font = 'bold ' + fs + 'px sans-serif'; }   // (the line fits the sign)
-      g.fillStyle = '#ffd9b0'; g.fillText(sub, cw / 2, 240); });
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, w * 300 / 1024), new THREE.MeshBasicMaterial({ map: t, transparent: true, side: THREE.DoubleSide, fog: false })); m.position.set(x, y, z); m.rotation.y = rotY; root.add(m);
-  };
-  sign('FLOOR IS LAVA', 'CLIMB TO THE GOLD FLAG. DON\'T TOUCH THE LAVA!', 5, 0, 4.6, 6.5, Math.PI);
-  sign('ASH ISLAND', 'YOU GOT BURNED. WATCH THE REST!', 4, 9, 17.6, 43.4, Math.PI);
+  flag.position.copy(poleAt).addScaledVector(FF.radial, -0.75).setY(f.top + 2.75); flag.rotation.y = Math.PI / 2 - f.a; root.add(flag);
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(2.1, 0.06, 8, 48), new THREE.MeshBasicMaterial({ color: 0xffd040, transparent: true, opacity: 0.85, fog: false })); ring.rotation.x = Math.PI / 2; ring.position.copy(FF.at).setY(f.top + 0.05); root.add(ring);
+  const facing = p => Math.PI - p.a;   // (a sign faces you as you come)
+  const s0 = LAVA_C.P[1], S0 = lavaFrame(s0), start = lavaSignMesh('FLOOR IS LAVA', '6 LEVELS. THE LAVA SPEEDS UP. GET TO THE GOLD FLAG!', 5);
+  start.position.copy(S0.at).addScaledVector(S0.along, 1.5).setY(4.6); start.rotation.y = facing(s0); root.add(start);
+  LAVA_C.levelAt.forEach((at, k) => {
+    if (k === 0) return; const p = LAVA_C.P[at], F = lavaFrame(p), m = lavaSignMesh('LEVEL ' + (k + 1), LAVA_LEVELS[k], 2.6);
+    m.position.copy(F.at).addScaledVector(F.radial, 0.2).setY(p.top + 3.0); m.rotation.y = facing(p); root.add(m);
+  });
+  const island = lavaSignMesh('VOLCANO TOP', 'YOU GOT BURNED. WATCH THE REST!', 4); island.position.set(0, vTop + 2.4, -vR + 0.3); root.add(island);
   // the lava: a moving, glowing shader (no lights needed), and embers rising off it
   const lavaMat = new THREE.ShaderMaterial({
     uniforms: { t: { value: 0 } }, fog: false,
-    vertexShader: 'varying vec2 vUv; varying vec3 vW; void main(){ vUv = uv; vec4 w = modelMatrix * vec4(position,1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
-    fragmentShader: `varying vec2 vUv; varying vec3 vW; uniform float t;
+    vertexShader: 'varying vec3 vW; void main(){ vec4 w = modelMatrix * vec4(position,1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
+    fragmentShader: `varying vec3 vW; uniform float t;
       float h(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7))) * 43758.5453); }
       float n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f); return mix(mix(h(i),h(i+vec2(1,0)),f.x), mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x), f.y); }
       float fbm(vec2 p){ float v = 0.0, a = 0.5; for (int k = 0; k < 5; k++){ v += a * n(p); p = p * 2.03 + vec2(1.7, 9.2); a *= 0.5; } return v; }
@@ -8902,44 +8962,49 @@ function buildLavaArena() {
         gl_FragColor = vec4(col, 1.0);
       }`,
   });
-  const lava = new THREE.Mesh(new THREE.PlaneGeometry(150, 150), lavaMat); lava.rotation.x = -Math.PI / 2; lava.position.set(0, LAVA_FROM, 20); lava.frustumCulled = false; root.add(lava);
-  const N = 260, ep = new Float32Array(N * 3), emb = new THREE.BufferGeometry(); emb.setAttribute('position', new THREE.BufferAttribute(ep, 3));
-  const life = new Float32Array(N); for (let i = 0; i < N; i++) { life[i] = Math.random(); ep[i * 3] = (Math.random() - 0.5) * 40; ep[i * 3 + 2] = Math.random() * 50 - 5; }
+  const lava = new THREE.Mesh(new THREE.PlaneGeometry(150, 150), lavaMat); lava.rotation.x = -Math.PI / 2; lava.position.y = LAVA_FROM; lava.frustumCulled = false; root.add(lava);
+  const N = 320, ep = new Float32Array(N * 3), emb = new THREE.BufferGeometry(); emb.setAttribute('position', new THREE.BufferAttribute(ep, 3));
+  const life = new Float32Array(N), spot = () => { const a = Math.random() * Math.PI * 2, r = 2 + Math.random() * 20; return [Math.cos(a) * r, Math.sin(a) * r]; };
+  for (let i = 0; i < N; i++) { life[i] = Math.random(); const [x, z] = spot(); ep[i * 3] = x; ep[i * 3 + 2] = z; }
   const embers = new THREE.Points(emb, new THREE.PointsMaterial({ color: 0xffa040, size: 0.12, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false, fog: false })); embers.frustumCulled = false; root.add(embers);
-  // into the physics: the still parts as one, each moving one with its own offset (like the map's doors)
-  colCells.set('lava:course', lavaCol(statics));
-  movers.forEach((m, i) => { m.col.offset = m.offset; colCells.set('lava:mover' + i, m.col); });
-  LAVA.arena = { O, root, lava, lavaMat, embers, life, movers, flag, flagBase, ring, lavaY: LAVA_FROM };
+  // into the physics: the still parts as one, the volcano (slippery), each moving / vanishing / crumbling one with its own offset
+  colCells.set('lava:course', lavaCol(statics)); colCells.set('lava:volcano', volcano);
+  dyn.forEach((d, i) => { d.col.offset = d.offset; colCells.set('lava:dyn' + i, d.col); });
+  LAVA.arena = { O, root, lava, lavaMat, embers, life, spot, dyn, flag, flagBase, ring, lavaY: LAVA_FROM, vTop, vR };
   return LAVA.arena;
 }
-const lavaPart = what => LAVA_COURSE.find(c => c[5] === what);
-function lavaSpot(what, i = 0) {   // where to stand: on the start pad (side by side), on the island, at the finish
-  const A = buildLavaArena(); if (!A) return null; const c = lavaPart(what);
-  const col = i % 4, row = Math.floor(i / 4) % 3;
-  const local = new V3(c[0] - 1.5 + col, c[1] + 0.05, c[2] - 1 + row);
-  return { pos: A.O.clone().add(local).toArray(), fwd: [0, 0, 1] };
+function lavaSpot(what, i = 0) {   // where to stand: on the start pad (side by side), or on the volcano's top
+  const A = buildLavaArena(); if (!A) return null;
+  if (what === 'island') { const a = Math.random() * Math.PI * 2, r = Math.random() * (A.vR - 1); return { pos: A.O.clone().add(new V3(Math.cos(a) * r, A.vTop + 0.05, Math.sin(a) * r)).toArray(), fwd: [0, 0, 1] }; }
+  const p = LAVA_C.P[0], F = lavaFrame(p), col = i % 4, row = Math.floor(i / 4) % 3;
+  const at = A.O.clone().add(F.at).addScaledVector(F.radial, -1.5 + col).addScaledVector(F.along, -1 + row).setY(A.O.y + p.top + 0.05);
+  return { pos: at.toArray(), fwd: F.along.toArray() };
 }
-function lavaHere(p) { const A = LAVA.arena; return !!A && Math.abs(p.x - A.O.x - 2) < 60 && Math.abs(p.z - A.O.z - 20) < 60 && p.y > A.O.y - 30 && p.y < A.O.y + 40; }
+function lavaHere(p) { const A = LAVA.arena; return !!A && Math.hypot(p.x - A.O.x, p.z - A.O.z) < 45 && p.y > A.O.y - 30 && p.y < A.O.y + LAVA_C.top + 25; }
 function lavaLevel(now = performance.now()) {
-  if (LAVA.phase === 2 || LAVA.phase === 3) { const s = Math.max(0, Math.min(now, LAVA.endsAt || now) - LAVA.startAt) / 1000; return Math.min(LAVA_CAP, LAVA_FROM + s * LAVA_RATE); }
+  if (LAVA.phase === 2 || LAVA.phase === 3) { const s = Math.max(0, Math.min(now, LAVA.endsAt || now) - LAVA.startAt) / 1000; return Math.min(LAVA_CAP, lavaRise(s)); }
   return LAVA_FROM;
 }
-function lavaPress() {   // the pod's PLAY button
+function lavaOn(p, head, A, off) {   // is your head over this piece (standing on it, more or less)? its top, given
+  const F = lavaFrame(p), rel = head.clone().sub(A.O).sub(F.at); if (off) rel.sub(off);
+  const top = p.top + (off ? off.y : 0);
+  return Math.abs(rel.dot(F.radial)) < p.w / 2 + 0.3 && Math.abs(rel.dot(F.along)) < p.len / 2 + 0.3 && head.y - A.O.y > top && head.y - A.O.y < top + 2.3;
+}
+function lavaPress() {   // the pod's PLAY button (and the ape's sign)
   if (clock.t - LAVA.pressAt < 0.8) return; LAVA.pressAt = clock.t;
   const at = TR.stand ? TR.stand.buttonAt : headWorld();
   sfx('audio/Gilla_ButtonPress_1.ogg', at, 0.8);
   if (LAVA.me === 'in') return;
   if (!buildLavaArena()) return;
   if (net.open) { net.send({ t: 'lavaJoin' }); return; }
-  // offline: a round of your own
-  LAVA.local = true;
+  LAVA.local = true;   // offline: a round of your own
   onLava({ t: 'lava', phase: 1, round: -Math.floor(Math.random() * 1e9), startsLeft: LAVA_COUNTDOWN, endsLeft: LAVA_COUNTDOWN + LAVA_LENGTH, players: [[myId, 'in', 0]] });
 }
 function lavaSend(t) { if (LAVA.local) return lavaLocal(t); if (net.open) net.send({ t }); }
 function lavaLocal(t) {   // offline, the client plays the server's part
   const me = LAVA.players.find(p => p[0] === myId); if (!me) return;
   if (t === 'lavaOut' || t === 'lavaLeave') me[1] = t === 'lavaOut' ? 'out' : 'left';
-  if (t === 'lavaDone') { me[1] = 'done'; me[2] = 1; Coins.addBolts(300); Toast.show(1, '+300 BOLTS', 'FOR WINNING FLOOR IS LAVA', false); }
+  if (t === 'lavaDone') { me[1] = 'done'; me[2] = 1; Coins.addBolts(500); Toast.show(1, '+500 BOLTS', 'FLOOR IS LAVA PRIZE', false); }
   onLava({ t: 'lava', phase: 3, round: LAVA.round, startsLeft: 0, endsLeft: 0, players: LAVA.players });
 }
 function onLava(m) {
@@ -8951,10 +9016,10 @@ function onLava(m) {
   LAVA.players = (m.players || []).map(p => [...p]);
   const mine = LAVA.players.find(p => p[0] === myId), state = mine ? mine[1] : '';
   if (state === 'in' && LAVA.placedRound !== LAVA.round && LAVA.phase <= 2) {   // you're in: to the start pad
-    LAVA.placedRound = LAVA.round; LAVA.me = 'in'; LAVA.told = ''; LAVA.warned = false; LAVA.homeAt = 0;
+    LAVA.placedRound = LAVA.round; LAVA.me = 'in'; LAVA.told = ''; LAVA.warned = false; LAVA.homeAt = 0; LAVA.level = 0;
     for (const k of ['fly', 'fastFly', 'noclip', 'hover', 'noGrav', 'lowGrav', 'upside', 'superJump', 'platforms']) MOD[k] = false;   // (no cheating the course)
     const s = lavaSpot('start', LAVA.players.filter(p => p[1] === 'in').findIndex(p => p[0] === myId)); if (s) teleport(s.pos, s.fwd);
-    Toast.show(2, 'FLOOR IS LAVA', 'CLIMB TO THE GOLD FLAG. DON\'T TOUCH THE LAVA!', false);
+    Toast.show(2, 'FLOOR IS LAVA', '6 LEVELS. THE LAVA SPEEDS UP. GET TO THE GOLD FLAG!', false);
   }
   if (LAVA.phase === 3 && was !== 3 && LAVA.me) {   // over: the results, then home
     const done = LAVA.players.filter(p => p[1] === 'done').sort((a, b) => a[2] - b[2]);
@@ -8968,15 +9033,43 @@ function onLava(m) {
 }
 function lavaHome() { LAVA.me = ''; LAVA.homeAt = 0; LAVA.local = false; if (!DEATH.on) { const s = baseSpawn(); teleport(s.pos, s.fwd); } if (ModMenu.open) ModMenu.draw(); }
 function lavaLeave() { if (LAVA.me === 'in') lavaSend('lavaLeave'); lavaHome(); Toast.show(1, 'FLOOR IS LAVA', 'YOU LEFT THE GAME', false); }
-const lavaTmp = { d: new V3() };
+const lavaTmp = { d: new V3(), z: new V3() };
+function lavaDynStep(A, d, ph, T, head, dt) {   // one moving / vanishing / crumbling piece: where it is, whether it's there
+  const p = d.p, before = d.offset.clone();
+  if (p.what === 'slide') d.offset.copy(d.F.along).multiplyScalar(Math.sin((ph + (p.phase || 0)) * Math.PI * 2 / p.period) * p.amp);
+  else if (p.what === 'bob') d.offset.set(0, Math.sin((ph + (p.phase || 0)) * Math.PI * 2 / p.period) * p.amp, 0);
+  else if (p.what === 'blink') {
+    const cyc = p.on + p.off, k = (((ph + p.phase) % cyc) + cyc) % cyc, there = k < p.on;
+    d.col.off = !there; d.mesh.visible = there;
+    d.mesh.material.opacity = there && k > p.on - 0.6 ? 0.35 + 0.65 * (Math.sin(T * 40) > 0 ? 1 : 0) : 0.92;   // (it flickers before it goes)
+  } else if (p.what === 'crumble') {
+    const on = LAVA.me === 'in' && !waitingSpawn && lavaOn(p, head, A, d.offset);
+    if (on && d.touchedAt < 0 && !d.downUntil) d.touchedAt = T;
+    if (d.touchedAt >= 0 && T - d.touchedAt > 0.7) { d.touchedAt = -1; d.vy = 0; d.downUntil = T + 4; }   // shaken: it goes
+    if (d.downUntil) {
+      d.vy -= 14 * dt; d.offset.y += d.vy * dt;
+      if (d.offset.y < -2) d.col.off = true;
+      if (T > d.downUntil) { d.downUntil = 0; d.offset.set(0, 0, 0); d.col.off = false; d.mesh.visible = true; }
+      else if (d.offset.y < -30) d.mesh.visible = false;
+    }
+    const shake = d.touchedAt >= 0 ? 0.04 : 0;
+    d.mesh.position.set(d.offset.x + (Math.random() - 0.5) * shake, d.offset.y, d.offset.z + (Math.random() - 0.5) * shake);
+    return;
+  }
+  d.mesh.position.copy(d.offset);
+  // standing on a mover: it carries you (and your hands)
+  if ((p.what === 'slide' || p.what === 'bob') && LAVA.me === 'in' && !waitingSpawn && lavaOn(p, head, A, before)) {
+    const dd = lavaTmp.d.copy(d.offset).sub(before);
+    if (dd.lengthSq() > 0 && dd.lengthSq() < 0.25) { rig.position.add(dd); for (const v of [gorilla.lastHead, gorilla.lastLeft, gorilla.lastRight, gorilla.lastPosition]) v.add(dd); }
+  }
+}
 function updateLava(dt) {
   const A = LAVA.arena;
   if (!A) { if (LAVA.phase || LAVA.me) buildLavaArena(); return; }
   const now = performance.now(), T = clock.t, ph = (now - (LAVA.startAt || 0)) / 1000;
-  // the lava, the embers, the flag, the moving platforms (all on the round's clock, so everyone's agree)
   const y = lavaLevel(now); A.lavaY = y; A.lava.position.y = y; A.lavaMat.uniforms.t.value = T;
   const E = A.embers.geometry.attributes.position.array;
-  for (let i = 0; i < A.life.length; i++) { A.life[i] += dt * (0.25 + (i % 7) * 0.04); if (A.life[i] > 1) { A.life[i] = 0; E[i * 3] = (Math.random() - 0.5) * 40; E[i * 3 + 2] = Math.random() * 50 - 5; } E[i * 3 + 1] = y + A.life[i] * 6; E[i * 3] += Math.sin(T * 2 + i) * dt * 0.3; }
+  for (let i = 0; i < A.life.length; i++) { A.life[i] += dt * (0.25 + (i % 7) * 0.04); if (A.life[i] > 1) { A.life[i] = 0; const [x, z] = A.spot(); E[i * 3] = x; E[i * 3 + 2] = z; } E[i * 3 + 1] = y + A.life[i] * 7; E[i * 3] += Math.sin(T * 2 + i) * dt * 0.3; }
   A.embers.geometry.attributes.position.needsUpdate = true;
   const fp = A.flag.geometry.attributes.position.array;
   for (let i = 0; i < fp.length; i += 3) { const u = (A.flagBase[i] + 0.7) / 1.4; fp[i + 2] = A.flagBase[i + 2] + Math.sin(T * 5 - u * 6) * 0.12 * u; }
@@ -8985,46 +9078,40 @@ function updateLava(dt) {
   const head = headWorld();
   // over the course, a hot red-brown sky (saved and put back, like the caves' and the water's)
   const inside = lavaHere(head);
-  if (inside && !LAVA.fog && scene.fog) { LAVA.fog = { c: scene.fog.color.clone(), d: scene.fog.density, b: scene.background && scene.background.clone ? scene.background.clone() : scene.background }; scene.fog.color.setRGB(0.12, 0.035, 0.02); scene.fog.density = 0.012; if (scene.background && scene.background.isColor) scene.background.copy(scene.fog.color); }
+  if (inside && !LAVA.fog && scene.fog) { LAVA.fog = { c: scene.fog.color.clone(), d: scene.fog.density, b: scene.background && scene.background.clone ? scene.background.clone() : scene.background }; scene.fog.color.setRGB(0.12, 0.035, 0.02); scene.fog.density = 0.01; if (scene.background && scene.background.isColor) scene.background.copy(scene.fog.color); }
   else if (!inside && LAVA.fog) { scene.fog.color.copy(LAVA.fog.c); scene.fog.density = LAVA.fog.d; scene.background = LAVA.fog.b; LAVA.fog = null; }
-  for (const m of A.movers) {
-    const before = m.offset.clone();
-    if (m.what === 'slide') m.offset.set(Math.sin(ph * Math.PI * 2 / 6) * 1.4, 0, 0); else m.offset.set(0, Math.sin(ph * Math.PI * 2 / 5) * 0.6, 0);
-    m.mesh.position.copy(m.offset);
-    // standing on it: it carries you (and your hands)
-    const top = A.O.y + m.top + before.y, cx = A.O.x + m.x + before.x, cz = A.O.z + m.z + before.z;
-    if (LAVA.me === 'in' && !waitingSpawn && Math.abs(head.x - cx) < m.w / 2 + 0.3 && Math.abs(head.z - cz) < m.d / 2 + 0.3 && head.y > top && head.y < top + 2.2) {
-      const d = lavaTmp.d.copy(m.offset).sub(before);
-      if (d.lengthSq() > 0 && d.lengthSq() < 0.25) { rig.position.add(d); for (const v of [gorilla.lastHead, gorilla.lastLeft, gorilla.lastRight, gorilla.lastPosition]) v.add(d); }
-    }
-  }
+  for (const d of A.dyn) lavaDynStep(A, d, ph, T, head, Math.min(dt, 0.1));
   if (LAVA.homeAt && clock.t > LAVA.homeAt) { lavaHome(); return; }
   if (LAVA.me !== 'in' || waitingSpawn) return;
   // the countdown, then GO
   if (LAVA.phase === 1) { const left = Math.ceil((LAVA.startAt - now) / 1000); if (left > 0 && LAVA.told !== 'c' + left) { LAVA.told = 'c' + left; Toast.show(1, 'FLOOR IS LAVA', 'THE LAVA RISES IN ' + left, false); sfx('audio/Shop_Click.ogg', head, 0.6); } }
   if (LAVA.phase === 2 && LAVA.told !== 'go') { LAVA.told = 'go'; Toast.show(2, 'THE FLOOR IS LAVA!', 'GO GO GO! CLIMB!', true); sfx('audio/Gilla_SplashGo.ogg', head, 0.9); }
-  if (!lavaHere(head)) { lavaSend('lavaLeave'); LAVA.me = ''; LAVA.local = false; return; }   // (somewhere else now: out of the game)
-  const feet = head.y - 1.0;
-  if (LAVA.phase === 2 && !LAVA.warned && feet - y < 1.5) { LAVA.warned = true; Toast.show(1, 'HOT HOT HOT', 'THE LAVA\'S RIGHT BELOW YOU!', true); }
+  if (!inside) { lavaSend('lavaLeave'); LAVA.me = ''; LAVA.local = false; return; }   // (somewhere else now: out of the game)
+  // which level you've reached
+  for (let k = LAVA_C.levelAt.length - 1; k > LAVA.level; k--) {
+    const from = LAVA_C.levelAt[k], upTo = k + 1 < LAVA_C.levelAt.length ? LAVA_C.levelAt[k + 1] : LAVA_C.P.length;
+    let reached = false; for (let i = from; i < upTo && !reached; i++) reached = lavaOn(LAVA_C.P[i], head, A, null);
+    if (reached) { LAVA.level = k; Toast.show(1, 'LEVEL ' + (k + 1) + ' OF 6', LAVA_LEVELS[k], false); sfx('audio/Shop_Toggle.ogg', head, 0.7); break; }
+  }
+  if (LAVA.phase === 2 && !LAVA.warned && head.y - 1.0 - y < 1.5) { LAVA.warned = true; Toast.show(1, 'HOT HOT HOT', 'THE LAVA\'S RIGHT BELOW YOU!', true); }
+  if (LAVA.phase === 2 && head.y - 1.0 - y > 4) LAVA.warned = false;
   if (head.y - 0.45 < y) {   // burned
     LAVA.me = 'out'; lavaSend('lavaOut');
-    Toast.show(2, 'BURNED!', 'YOU TOUCHED THE LAVA. WATCH FROM ASH ISLAND', true); sfx('audio/Shop_Error.ogg', head, 0.9); haptic(0, 1, 200); haptic(1, 1, 200);
-    const s = lavaSpot('island', Math.floor(Math.random() * 6)); if (s) teleport(s.pos, s.fwd);
+    Toast.show(2, 'BURNED!', 'YOU TOUCHED THE LAVA. WATCH FROM THE VOLCANO', true); sfx('audio/Shop_Error.ogg', head, 0.9); haptic(0, 1, 200); haptic(1, 1, 200);
+    const s = lavaSpot('island'); if (s) teleport(s.pos, s.fwd);
     return;
   }
-  const f = lavaPart('finish'), fx = A.O.x + f[0], fz = A.O.z + f[2], ftop = A.O.y + f[1];
-  if (Math.abs(head.x - fx) < f[3] / 2 && Math.abs(head.z - fz) < f[4] / 2 && head.y > ftop && head.y < ftop + 3) {   // made it
+  if (lavaOn(lavaFinish(), head, A, null)) {   // made it
     LAVA.me = 'done'; lavaSend('lavaDone');
     Toast.show(2, 'YOU MADE IT!', 'YOU BEAT THE LAVA!', false); sfx('audio/Shop_Sparkle.ogg', head, 1); haptic(1, 0.6, 120);
   }
 }
-function lavaSign(P) {   // the sign the ape by the pod holds (where MOD MENU WARS' mod menu was)
+function lavaSign(P) {   // the sign the ape by the pod holds (where MOD MENU WARS' mod menu was): poke it to play
   P.look();
   P.line(TITLE, 128, 8, 'FLOOR IS LAVA', { scale: 2, colours: [[255, 210, 80, 255], [255, 120, 30, 255]] }, true);
   Look.rule(P.px, 256, 256, 10, 245, 30);
-  [['A SHORT OBBY OVER LAVA', Look.Soft], ['THE LAVA KEEPS RISING', Look.Soft], ['TOUCH IT AND YOU\'RE OUT', Look.Soft], ['REACH THE GOLD FLAG!', Look.Soft], ['1ST 300  2ND 200  REST 100 BOLTS', [[255, 214, 90, 255], [235, 170, 40, 255]]]]
+  [['6 LEVELS UP A VOLCANO', Look.Soft], ['THE LAVA SPEEDS UP', Look.Soft], ['TOUCH IT AND YOU\'RE OUT', Look.Soft], ['REACH THE GOLD FLAG!', Look.Soft], ['1ST 500  2ND 300  REST 150 BOLTS', [[255, 214, 90, 255], [235, 170, 40, 255]]]]
     .forEach(([t, c], i) => P.line(TEXT, 128, 40 + i * 18, t, { scale: 1, colours: c }, true));
-  // the PLAY button: poke the sign (VR) or click it (PC and phones)
   P.fill(28, 150, 200, 64, [20, 120, 40, 255]); P.fill(32, 154, 192, 56, [40, 190, 70, 255]); P.fill(32, 154, 192, 4, [120, 240, 140, 255]);
   P.line(TITLE, 128, 172, 'PLAY', { scale: 2, colours: [[255, 255, 255, 255], [220, 255, 225, 255]] }, true);
   P.line(TEXT, 128, 228, 'POKE THE SIGN OR THE POD', { scale: 1, colours: Look.Dim }, true);
