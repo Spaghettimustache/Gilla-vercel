@@ -3924,6 +3924,7 @@ function uiKey(k) {   // a PressKey whose owner is one of the scripts above
 function updateUI(dt) {
   for (const u of UI) if (u.update) { try { u.update(dt); } catch (e) { if (!u.failed) { u.failed = true; console.warn('ui update', u.u?.type, e); } } }
   Toast.update(dt);
+  Announce.update(dt);
   ModMenu.update(dt);
   updateGhostTroll(dt);
   updateGhost666(dt);
@@ -4328,6 +4329,115 @@ function setSize(s) {   // the rig scaled (what you see), the collider and the r
   SIZE = s; rig.scale.setScalar(s); for (const k of Object.keys(SIZE_BASE)) CFG[k] = SIZE_BASE[k] * s;
   try { gorilla.init(); } catch { }
 }
+// ===== ANNOUNCEMENTS (the owner's ANNOUNCE page: a keyboard on the mod menu; everyone in the room sees a banner)
+const ANNOUNCE = { draft: '', max: 80, hit: '', hitAt: 0, sentAt: -9 };
+const ANN_ROWS = ['1234567890', 'QWERTYUIOP', 'ASDFGHJKL!', 'ZXCVBNM,.?'], ANN_X = 10, ANN_KW = 23.6, ANN_Y = 92, ANN_KH = 24, ANN_GAP = 2;
+const ANN_BOTTOM = [['SPACE', 0, 5], ['DEL', 5, 2.5], ['SEND', 7.5, 2.5]];   // [key, from column, columns wide]
+const ANN_GOLD = [[255, 214, 90, 255], [235, 170, 40, 255]];
+function annWrap(text, width, scale) {   // words into lines that fit
+  const out = []; let line = '';
+  for (const word of String(text).split(' ')) {
+    const tryLine = line ? line + ' ' + word : word;
+    if (TEXT.measure(tryLine, scale) <= width || !line) line = tryLine; else { out.push(line); line = word; }
+    while (TEXT.measure(line, scale) > width && line.length > 1) { let k = line.length - 1; while (k > 1 && TEXT.measure(line.slice(0, k), scale) > width) k--; out.push(line.slice(0, k)); line = line.slice(k); }
+  }
+  if (line) out.push(line);
+  return out;
+}
+function annKeyAt(px, py) {
+  const r = Math.floor((py - ANN_Y) / (ANN_KH + ANN_GAP)), c = Math.floor((px - ANN_X) / ANN_KW);
+  if (r < 0 || px < ANN_X || px > ANN_X + ANN_KW * 10) return '';
+  if (r < ANN_ROWS.length) return ANN_ROWS[r][c] || '';
+  if (r === ANN_ROWS.length) for (const [k, from, wide] of ANN_BOTTOM) if (c >= from && (px - ANN_X) / ANN_KW < from + wide) return k;
+  return '';
+}
+function drawAnnounceKeys(P) {
+  // the message so far, in a box
+  P.fill(10, 36, 236, 52, Look.Band); P.fill(10, 36, 236, 1, Look.Edge); P.fill(10, 87, 236, 1, Look.Edge);
+  const lines = ANNOUNCE.draft ? annWrap(ANNOUNCE.draft + '_', 224, 1).slice(-3) : [];
+  if (!lines.length) P.line(TEXT, 128, 57, 'TYPE YOUR ANNOUNCEMENT', { scale: 1, colours: Look.Dim }, true);
+  lines.forEach((l, i) => P.line(TEXT, 16, 42 + i * 14, l, { scale: 1, colours: Look.White }));
+  P.line(TEXT, 240 - TEXT.measure(ANNOUNCE.draft.length + '/' + ANNOUNCE.max, 1), 78, ANNOUNCE.draft.length + '/' + ANNOUNCE.max, { scale: 1, colours: Look.Dim });
+  // the keys
+  const lit = k => ANNOUNCE.hit === k && clock.t - ANNOUNCE.hitAt < 0.15;
+  const key = (label, x, y, w, gold) => {
+    P.fill(Math.round(x) + 1, y, Math.round(w) - 2, ANN_KH, lit(label) ? [96, 96, 104, 255] : gold ? [84, 62, 12, 255] : [36, 36, 40, 255]);
+    P.line(TEXT, Math.round(x + w / 2), y + 8, label, { scale: 1, colours: gold ? ANN_GOLD : lit(label) ? Look.White : Look.Soft }, true);
+  };
+  ANN_ROWS.forEach((row, r) => [...row].forEach((ch, c) => key(ch, ANN_X + c * ANN_KW, ANN_Y + r * (ANN_KH + ANN_GAP), ANN_KW, false)));
+  for (const [k, from, wide] of ANN_BOTTOM) key(k, ANN_X + from * ANN_KW, ANN_Y + ANN_ROWS.length * (ANN_KH + ANN_GAP), ANN_KW * wide, k === 'SEND');
+}
+function announceKey(k) {   // a key pressed (on the menu, or a real keyboard)
+  if (!k) return;
+  ANNOUNCE.hit = k; ANNOUNCE.hitAt = clock.t;
+  const at = ModMenu.mesh ? ModMenu.mesh.position : headWorld();
+  if (k === 'DEL') ANNOUNCE.draft = ANNOUNCE.draft.slice(0, -1);
+  else if (k === 'SPACE') { if (ANNOUNCE.draft && !ANNOUNCE.draft.endsWith(' ') && ANNOUNCE.draft.length < ANNOUNCE.max) ANNOUNCE.draft += ' '; }
+  else if (k === 'SEND') {
+    const text = ANNOUNCE.draft.trim();
+    if (!text) { sfx('audio/Shop_Error.ogg', at, 0.5); Toast.show(1, 'ANNOUNCE', 'TYPE SOMETHING FIRST', true); return; }
+    if (!OWNER.on || OWNER.role !== 'owner') { sfx('audio/Shop_Error.ogg', at, 0.5); Toast.show(1, 'ANNOUNCE', 'OWNER ONLY', true); return; }
+    if (!net.open) { sfx('audio/Shop_Error.ogg', at, 0.5); Toast.show(1, 'ANNOUNCE', 'NOT CONNECTED', true); return; }
+    if (clock.t - ANNOUNCE.sentAt < 3) { sfx('audio/Shop_Error.ogg', at, 0.5); Toast.show(1, 'ANNOUNCE', 'WAIT A FEW SECONDS', true); return; }
+    ANNOUNCE.sentAt = clock.t; net.send({ t: 'announce', text }); ANNOUNCE.draft = '';
+    sfx('audio/Shop_Toggle.ogg', at, 0.7); haptic(1, 0.4, 40); return;
+  }
+  else if (ANNOUNCE.draft.length < ANNOUNCE.max) ANNOUNCE.draft += k;
+  sfx('audio/Shop_Click.ogg', at, 0.45); haptic(1, 0.15, 15);
+  setTimeout(() => { if (ModMenu.open) ModMenu.draw(); }, 160);   // (un-light the key)
+}
+// a real keyboard types on it too, while the ANNOUNCE page is open (and the game doesn't see those keys)
+window.addEventListener('keydown', e => {
+  try {
+    if (!ModMenu.open) return;
+    const p = ModMenu.pages()[ModMenu.page]; if (!p || !p.keyboard) return;
+    const el = document.activeElement; if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA')) return;
+    if (e.key === 'Shift' || e.key === 'Escape' || e.ctrlKey || e.metaKey || e.altKey) return;
+    let k = '';
+    if (e.key === 'Enter') k = 'SEND'; else if (e.key === 'Backspace') k = 'DEL'; else if (e.key === ' ') k = 'SPACE';
+    else if (e.key.length === 1) { const ch = e.key.toUpperCase(); if (ANN_ROWS.some(r => r.includes(ch)) || ch === "'" || ch === '-') k = ch; }
+    if (!k) return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    announceKey(k); ModMenu.draw();
+  } catch { }
+}, true);
+// the banner everyone sees: gold, in front of your eyes, for 8 seconds
+const Announce = {
+  mesh: null, pix: null, age: 99, at: new V3(),
+  show(text) {
+    if (!TEXT || !TITLE) return;
+    const W = 400, lines = annWrap(String(text).toUpperCase(), W - 40, 2).slice(0, 4), lh = TEXT.size * 2 + 6;
+    const H = 46 + lines.length * lh + 14, P = new Pix(W, H, { transparent: true, mips: false });
+    P.fill(0, 0, W, H, [12, 10, 6, 238]);
+    P.fill(0, 0, W, 4, [255, 200, 60, 255]); P.fill(0, H - 4, W, 4, [255, 200, 60, 255]); P.fill(0, 0, 4, H, [255, 200, 60, 255]); P.fill(W - 4, 0, 4, H, [255, 200, 60, 255]);
+    P.line(TITLE, W / 2, 12, 'ANNOUNCEMENT', { scale: 2, colours: ANN_GOLD }, true);
+    P.fill(30, 40, W - 60, 1, [255, 200, 60, 160]);
+    lines.forEach((l, i) => P.line(TEXT, W / 2, 50 + i * lh, l, { scale: 2, colours: Look.White }, true));
+    P.show();
+    if (!this.mesh) { this.mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), P.mat); this.mesh.renderOrder = 21; scene.add(this.mesh); }
+    else { this.pix?.tex.dispose(); this.mesh.material = P.mat; }
+    P.mat.depthTest = false; this.pix = P;
+    this.mesh.userData.size = [W * 0.0011, H * 0.0011];
+    this.age = 0; this.at.copy(this.target()); this.mesh.visible = true;
+  },
+  target() { return headWorld().add(new V3(0, 0.16, -0.85).applyQuaternion(headWorldQ())); },
+  update(dt) {
+    if (!this.mesh || !this.mesh.visible) return;
+    this.age += dt;
+    if (this.age >= 8) { this.mesh.visible = false; return; }
+    this.at.lerp(this.target(), 1 - Math.exp(-dt / 0.2));
+    const pop = this.age < 0.5 ? elasticOut(this.age / 0.5) : this.age > 7.7 ? 1 - (this.age - 7.7) / 0.3 : 1;
+    const [w, h] = this.mesh.userData.size;
+    this.mesh.position.copy(this.at); this.mesh.quaternion.copy(headWorldQ()); this.mesh.scale.set(w * pop, h * pop, 1);
+  },
+};
+function onAnnounce(m) {
+  const text = NAMES.cleanChat(String(m.text || '').slice(0, 80)); if (!text) return;
+  Announce.show(text);
+  sfx('audio/Gilla_SplashGo.ogg', headWorld(), 0.9);
+  addChatMessage(m.id, 'ANNOUNCEMENT', 'ANNOUNCEMENT: ' + text);
+}
+
 const ModMenu = {
   pix: null, mesh: null, open: false, page: 0, pressedAt: 0, yWas: false,
   pages() {
@@ -4339,7 +4449,7 @@ const ModMenu = {
     if (GHOST_TROLL.unlocked) out.push({ title: 'GHOST TROLL', items: GHOST_TROLL_ITEMS });
     if (OWNER.on && OWNER.role === 'owner') {
       const readyPlayers = [...remotes.values()].filter(r => r.have);
-      out.push({ title: 'HUGGY WUGGY', items: [HUGGY_MORPH_ITEM] }, { title: 'TELEPORT TO', items: readyPlayers.length ? readyPlayers.map(r => [(r.name || 'PLAYER').slice(0, 17), 'teleportPlayer', r.id]) : [['NO PLAYERS', 'teleportNone']] }, { title: 'GIVE 1000 BOLTS', items: [['YOURSELF', 'giveBolts', 'me'], ...readyPlayers.map(r => [(r.name || 'PLAYER').slice(0, 17), 'giveBolts', r.id])] }, { title: 'EXPERIMENT 9000', items: [['TELEPORT TO EXP 9000', 'teleportExperiment'], ['BRING ALL PLAYERS', 'bringAll']] }, { title: 'SURVIVE TRIPOD', items: [[TRIPOD.active ? 'END SURVIVE TRIPOD' : 'START SURVIVE TRIPOD', 'tripodToggle']] }, { title: 'EVENTS', items: EVENT_ITEMS }, { title: 'MORPH', items: MORPH_ITEMS }, { title: 'POWERS', items: POWER_ITEMS });
+      out.push({ title: 'HUGGY WUGGY', items: [HUGGY_MORPH_ITEM] }, { title: 'TELEPORT TO', items: readyPlayers.length ? readyPlayers.map(r => [(r.name || 'PLAYER').slice(0, 17), 'teleportPlayer', r.id]) : [['NO PLAYERS', 'teleportNone']] }, { title: 'GIVE 1000 BOLTS', items: [['YOURSELF', 'giveBolts', 'me'], ...readyPlayers.map(r => [(r.name || 'PLAYER').slice(0, 17), 'giveBolts', r.id])] }, { title: 'ANNOUNCE', keyboard: true, items: [] }, { title: 'EXPERIMENT 9000', items: [['TELEPORT TO EXP 9000', 'teleportExperiment'], ['BRING ALL PLAYERS', 'bringAll']] }, { title: 'SURVIVE TRIPOD', items: [[TRIPOD.active ? 'END SURVIVE TRIPOD' : 'START SURVIVE TRIPOD', 'tripodToggle']] }, { title: 'EVENTS', items: EVENT_ITEMS }, { title: 'MORPH', items: MORPH_ITEMS }, { title: 'POWERS', items: POWER_ITEMS });
     }
     else if (NOMODS.on) return out;   // (your mod menu was taken away)
     if (SECRET_OWNER_MENU.unlocked && !NOMODS.on && !OWNER.on && !mmwFighting()) out.push({ title: 'OWNER MODS', items: SECRET_OWNER_ITEMS }, { title: 'MORPH', items: MORPH_ITEMS });
@@ -4367,7 +4477,8 @@ const ModMenu = {
     P.look();
     P.line(TITLE, 128, 8, p.title, { scale: 2, colours: Look.White }, true);
     Look.rule(P.px, 256, 256, 10, 245, 30);
-    p.items.forEach(([label, key, val], i) => {
+    if (p.keyboard) drawAnnounceKeys(P);
+    else p.items.forEach(([label, key, val], i) => {
       const action = key === 'teleportPlayer' || key === 'giveBolts' || key === 'teleportExperiment' || key === 'bringAll' || key === 'tripodToggle', mark = key === 'giveBolts' ? 'GIVE' : key === 'mfHuggyWuggy' ? (MORPH.mine === 'HuggyWuggy' ? 'ON / ONLY OWNER' : 'ONLY OWNER') : key === 'tripodToggle' ? (TRIPOD.active ? 'ON' : 'GO') : action ? 'GO' : key === 'teleportNone' ? '—' : (val !== undefined ? (MOD[key] === val ? 'ON' : 'OFF') : (ghostMenuOn(key) ? 'ON' : 'OFF'));
       const on = key === 'teleportPlayer' && remotes.has(val), y = 38 + i * 26;
       P.fill(10, y, 236, 22, on ? Look.PickedBand : (i & 1 ? Look.Band : Look.OtherBand));
@@ -4381,10 +4492,11 @@ const ModMenu = {
   toggleOpen() { if (this.open) this.close(); else { if (!this.pages().length) { Toast.show(0, 'NO MOD MENU', 'GET ONE AT THE MENU STANDS', true); return; } this.open = true; this.draw(); this.mesh.visible = true; } },
   close() { this.open = false; if (this.mesh) this.mesh.visible = false; },
   press(px, py) {   // a poke at pixel (px, py) of the panel
-    if (clock.t - this.pressedAt < 0.3) return;
     const pages = this.pages(), p = pages[this.page]; if (!p) return;
+    if (clock.t - this.pressedAt < (p.keyboard && py >= 32 ? 0.16 : 0.3)) return;
     this.pressedAt = clock.t;
     if (py < 32) { this.page = (this.page + 1) % pages.length; this.draw(); sfx('audio/Shop_Click.ogg', this.mesh.position, 0.6); return; }
+    if (p.keyboard) { announceKey(annKeyAt(px, py)); this.draw(); return; }
     const i = Math.floor((py - 38) / 26), it = p.items[i]; if (!it) return;
     const [, key, val] = it;
     if (key === 'teleportPlayer') { teleportToPlayer(val); return; }
@@ -12304,6 +12416,7 @@ function onNet(m) {
     case 'state': { const r = remotes.get(m.id); if (r) { const firstState = !r.have; r.setState(m.s); if (firstState) ModMenu.refresh?.(); if (m.s.tap && r.lastTap) for (const i of [0, 1]) if (m.s.tap[i] !== r.lastTap[i]) tapSound(r.hands[i].pos, 0.5); r.lastTap = m.s.tap; } break; }
     case 'chat': addChatMessage(m.id, m.name, m.text); break;
     case 'cape': { const r = remotes.get(m.id); if (r) setCape(r.ape, !!m.on); break; }
+    case 'announce': onAnnounce(m); break;
     case 'gift': { const n = Math.max(0, Math.min(100000, Math.floor(Number(m.n) || 0))); if (!n) break; Coins.addBolts(n); sfx('audio/Shop_Toggle.ogg', headWorld(), 0.7); Toast.show(1, '+' + n.toLocaleString('en-US') + ' BOLTS', 'FROM THE OWNER', false); break; }
     case 'ownerBringAll': teleportToExperiment9000(); Toast.show(1, 'OWNER TELEPORT', 'BROUGHT TO EXPERIMENT 9000', false); break;
     case 'tripodStart': setTripodMode(true, Number(m.player) || 0, m.line); break;

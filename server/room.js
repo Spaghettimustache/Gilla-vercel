@@ -427,6 +427,13 @@ export const room = {
       queuePublish(p.topic, { t: 'event', kind: '' });
       return;
     }
+    if (input.t === 'announce') {   // the owner's announcement: everyone in the room (the owner too) gets the banner
+      const text = clampText(input.text, 80, realtimeRoom).toUpperCase();
+      if (!isOwner(p) || !text || now - (p.announceAt || 0) < 2500) return;
+      p.announceAt = now;
+      queuePublish(p.topic, { t: 'announce', id: p.id, by: p.name, text });
+      return;
+    }
     if (input.t === 'giveBolts') {   // the owner gives a player (or themselves) 1000 bolts, no more than one gift a second
       const target = Number(input.id) === p.id ? p : targetOf();
       if (!isOwner(p) || !target || now - (p.giftAt || 0) < 1000) return;
