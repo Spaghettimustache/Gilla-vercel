@@ -3830,12 +3830,16 @@ const BS = { Black: [2, 6, 4, 255], Scan: [4, 12, 8, 255], Line: [40, 70, 52, 25
   MintText: [[190, 255, 225, 255], [80, 230, 170, 255]], RedText: [[255, 170, 160, 255], [240, 70, 60, 255]], BoltText: [[240, 246, 252, 255], [160, 182, 205, 255]] };
 class BoltShop {
   constructor(u) {
-    this.u = u; this.f = u.f; this.screen = new Pix(256, 144); paintGroup(u.f.screen.r, this.screen.mat);
+    this.u = u; this.f = u.f; this.screen = new Pix(256, 144); if (u.f.screen) paintGroup(u.f.screen.r, this.screen.mat);
     this.cap = u.f.buyCap ? new Pix(96, 32) : null; if (this.cap) paintGroup(u.f.buyCap.r, this.cap.mat);
     this.nextFace = u.f.nextCap ? new Pix(96, 32) : null; if (this.nextFace) paintGroup(u.f.nextCap.r, this.nextFace.mat);
     this.tray = u.f.tray ? M4(u.f.tray.m) : M4(u.m);
     this.selected = 0; this.toast = null; this.toastColours = null; this.toastUntil = 0; this.nextBuy = 0; this.pressedUntil = 0; this.nextPressedUntil = 0; this.nextTurn = 0;
-    this.shownBolts = -1; this.dirty = true; this.draw();
+    this.shownBolts = -1; this.dirty = true;
+    // its own big screen with < BUY > (the map's buttons can't be counted on); made first, so nothing can stop it
+    const sp = u.f.screen && u.f.screen.m ? new V3().setFromMatrixPosition(M4(u.f.screen.m)) : posOf(u).add(new V3(0, 1.2, 0));
+    this.shop = new ShopPanel32(u, sp, new V3().setFromMatrixPosition(this.tray), this.f);
+    this.draw();
   }
   key(field) {
     const at = posOf(this.u).add(new V3(0, 1, 0));
@@ -3860,6 +3864,7 @@ class BoltShop {
   }
   say(s, c) { this.toast = s; this.toastColours = c; this.dirty = true; this.toastUntil = clock.t + 3; }
   update() {
+    if (this.shop) this.shop.update();
     if (this.toast && this.toastUntil < clock.t) { this.toast = null; this.dirty = true; }
     if (this.pressedUntil > 0 && this.pressedUntil < clock.t) { this.pressedUntil = 0; this.dirty = true; }
     if (this.nextPressedUntil > 0 && this.nextPressedUntil < clock.t) { this.nextPressedUntil = 0; this.dirty = true; }
@@ -10936,6 +10941,84 @@ function nbBox(c, e) {   // a Bounds (m_Center, m_Extent) in Gilla_NewBase's spa
 function nbMinMax(a, b) { const p = nb32(a), q = nb32(b); return new THREE.Box3(p.clone().min(q), p.clone().max(q)); }
 function screenPoke(s, press, depth = 0.12) { return s ? poke32(box32(M4(s.m), [0, 0, 0], [1, 1, depth]), press, 0.5, 0.35) : null; }   // (a screen set back in its machine: the frame round it doesn't stop a click)
 
+// ---- a big glowing screen of a machine's own, floating clear of its top and turned to face you; drawn over everything
+//      and tappable (its taps win). Buttons go in a row under it.
+const itemName32 = m => { const c = BOLT_CATALOG.find(c => c.model === m); return c ? c.label : String(m).replace(/^Gilla_Item_/, '').replace(/([a-z])([A-Z])/g, '$1 $2').toUpperCase(); };
+class FloatPanel32 {
+  constructor(u, at, buttons, colour = 0x35ff9a) {
+    const W = this.W = 0.9, H = this.H = 0.675, BH = 0.16, BY = -H / 2 - 0.05 - BH / 2, has = buttons.length > 0;
+    this.u = u; this.N = new Pix(256, 192, { mips: false });
+    const g = new THREE.Group(), glow = new THREE.Mesh(new THREE.PlaneGeometry(W + 0.08, H + 0.08 + (has ? BH + 0.08 : 0)), new THREE.MeshBasicMaterial({ color: colour, transparent: true, opacity: 0.55 }));
+    if (has) glow.position.y = -(BH + 0.05) / 2;
+    const face = new THREE.Mesh(new THREE.PlaneGeometry(W, H), this.N.mat); face.position.z = 0.004;
+    for (const m of [glow.material, this.N.mat]) { m.side = THREE.DoubleSide; m.depthTest = false; m.depthWrite = false; }
+    glow.renderOrder = 990; face.renderOrder = 991; g.add(glow, face);
+    this.home = at.clone().add(new V3(0, 0.85, 0)); g.position.copy(this.home); scene.add(g); this.g = g; this.glow = glow; this.inv = new THREE.Matrix4();
+    this.btns = buttons.map(([label, x, w, fn]) => {
+      const P = new Pix(Math.round(w * 340), 48, { mips: false }); P.mat.side = THREE.DoubleSide; P.mat.depthTest = false; P.mat.depthWrite = false;
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(w, BH), P.mat); m.position.set(x, BY, 0.004); m.renderOrder = 991; g.add(m);
+      const b = { label, P, down: 0 }; this.tap(x - w / 2, BY - BH / 2, x + w / 2, BY + BH / 2, h => { b.down = clock.t + 0.2; fn(h); }); return b;
+    });
+  }
+  tap(x0, y0, x1, y1, fn) {   // a tappable part of it (in its own space)
+    const lb = new THREE.Box3(new V3(x0, y0, -0.15), new V3(x1, y1, 0.15)), g = this.g, inv = this.inv;
+    const loc = () => { g.updateMatrixWorld(true); return inv.copy(g.matrixWorld).invert(); };
+    poke32({
+      has: q => lb.containsPoint(q.clone().applyMatrix4(loc())),
+      ray: (o, d) => { const r = new THREE.Ray(o.clone(), d.clone()).applyMatrix4(loc()), hit = r.intersectBox(lb, new V3()); return hit ? hit.distanceTo(r.origin) : -1; },
+    }, fn, 0.3, 0.35).top = true;
+  }
+  drawBtn(b, ok = true) {
+    const P = b.P, down = clock.t < b.down; P.clearSolid(down ? [20, 90, 55, 255] : [6, 16, 11, 255]);
+    const col = ok ? [80, 255, 160, 255] : [60, 90, 70, 255]; P.outline(1, 1, P.w - 2, P.h - 2, col); P.outline(2, 2, P.w - 4, P.h - 4, col);
+    P.line(TITLE || TEXT, idiv(P.w, 2), 14, b.label, { scale: 2, colours: ok ? GREEN32 : RED32 }, true); P.show();
+  }
+  update() {
+    if (!this.lifted && this.u.g) {   // once the machine's model is in: float clear of its top
+      const mg = groupOf(this.u.g);
+      if (mg) { mg.updateMatrixWorld(true); const bx = new THREE.Box3().setFromObject(mg); if (!bx.isEmpty()) { this.lifted = true; this.home.y = Math.max(this.home.y, bx.max.y + 0.62 + (this.btns.length ? 0.25 : 0)); } }
+    }
+    const show = near32(this.home, 14); this.g.visible = show; if (!show) return;
+    const h = headWorld(); this.g.position.copy(this.home).add(new V3(0, Math.sin(clock.t * 1.6) * 0.03, 0));
+    this.g.rotation.set(0, Math.atan2(h.x - this.g.position.x, h.z - this.g.position.z), 0);
+    this.glow.material.opacity = 0.4 + 0.2 * Math.sin(clock.t * 3);
+  }
+}
+// ---- the Bolt Shop's own screen: < BUY >, every item, for anyone (it drops in the shop's tray)
+class ShopPanel32 {
+  constructor(u, at, tray, f = {}) {
+    this.f = f; this.at = at; this.tray = tray; this.sel = 0; this.msg = ''; this.msgUntil = 0; this.col = null; this.nextBuy = 0; this.shown = null;
+    this.fp = new FloatPanel32(u, at, [['<', -0.33, 0.22, () => this.pick(-1)], ['BUY', 0, 0.38, h => this.buy(h)], ['>', 0.33, 0.22, () => this.pick(1)]]);
+    this.fp.tap(-this.fp.W / 2, -this.fp.H / 2, this.fp.W / 2, this.fp.H / 2, () => this.pick(1));   // (tapping the screen: the next item)
+  }
+  pick(d) { this.sel = (this.sel + d + BOLT_CATALOG.length) % BOLT_CATALOG.length; uiSfx(this.f.nextSound || this.f.clickSound, this.at, 0.6); this.msg = ''; }
+  say(s, col) { this.msg = s; this.col = col; this.msgUntil = clock.t + 3; }
+  buy(hand) {
+    const h = hand ?? Toast.nearerHand(this.at), it = BOLT_CATALOG[this.sel];
+    if (clock.t < this.nextBuy) return; this.nextBuy = clock.t + 0.8;
+    const need = it.price - Coins.bolts;
+    if (need > 0) { uiSfx(this.f.denySound, this.at); this.say('NEED ' + need + ' MORE BOLTS', RED32); Toast.show(h, 'BOLT SHOP', 'NEED ' + need + ' MORE BOLTS FOR ' + it.label, true); return; }
+    if (!(META && META.models && META.models[it.model])) { uiSfx(this.f.denySound, this.at); this.say('SOLD OUT', RED32); Toast.show(h, 'BOLT SHOP', it.label + ' IS SOLD OUT', true); return; }
+    Coins.spendBolts(it.price);
+    const n = new Item(it.model, this.tray.clone().add(new V3(0, 0.12, 0)), new Q().setFromEuler(new THREE.Euler(0, Math.random() * 6, 0)));
+    n.label = it.label; n.coins = Math.max(1, Math.round(it.price * 0.35));
+    uiSfx(this.f.buySound || this.f.clickSound, this.at); this.say('BOUGHT ' + it.label + '!', GREEN32);
+    Toast.show(h, 'BOUGHT ' + it.label, 'IT DROPPED IN THE TRAY (-' + it.price + ' BOLTS)', false);
+  }
+  update() {
+    this.fp.update(); if (!this.fp.g.visible) return;
+    const it = BOLT_CATALOG[this.sel], ok = Coins.bolts >= it.price, msg = clock.t < this.msgUntil ? this.msg : '';
+    const key = [this.sel, Coins.bolts, msg, this.fp.btns.map(b => clock.t < b.down).join()].join('|');
+    if (key === this.shown) return; this.shown = key;
+    drawCard(this.fp.N, 'BOLT SHOP', [
+      ['YOU HAVE ' + Coins.bolts.toLocaleString('en-US') + ' BOLTS', Look.White], null,
+      [it.label, GREEN32], [it.price + ' BOLTS', ok ? Look.White : RED32], [it.line1, Look.Soft], [it.line2, Look.Soft],
+      msg ? [msg, this.col || GREEN32] : ['< > PICK AN ITEM, THEN BUY', Look.Dim], [(this.sel + 1) + ' / ' + BOLT_CATALOG.length + '   DROPS IN THE TRAY', Look.Dim],
+    ], GREEN32);
+    this.fp.btns.forEach(b => this.fp.drawBtn(b, b.label !== 'BUY' || ok));
+  }
+}
+
 // ---- GillaStash: your own locker (the same one at all four). Drop things in the top; poke the screen and one drops out.
 const STASH32 = { list: (store('gilla.stash32') || []).filter(x => typeof x === 'string'), most: 20 };
 const stashSave = () => store('gilla.stash32', STASH32.list);
@@ -10950,76 +11033,18 @@ class Stash32 {
   }
   // its new screen: a big glowing panel of its own, floating over the machine and turned to face you (the map's old
   // screen can't be counted on to be repainted), and you can tap it
-  newScreen() {
-    const W = 0.9, H = 0.675, BH = 0.16, BY = -H / 2 - 0.05 - BH / 2;
-    this.N = new Pix(256, 192, { mips: false }); this.N.mat.side = THREE.DoubleSide;
-    const g = new THREE.Group(), glow = new THREE.Mesh(new THREE.PlaneGeometry(W + 0.08, H + BH + 0.16), new THREE.MeshBasicMaterial({ color: 0x35ff9a, transparent: true, opacity: 0.55, depthWrite: false, side: THREE.DoubleSide }));
-    glow.position.y = -(BH + 0.05) / 2;
-    const face = new THREE.Mesh(new THREE.PlaneGeometry(W, H), this.N.mat); face.position.z = 0.004;
-    for (const m of [glow.material, this.N.mat]) { m.depthTest = false; m.depthWrite = false; }   // (drawn over everything: the machine can't hide it)
-    glow.renderOrder = 990; face.renderOrder = 991; g.add(glow, face);
-    this.home = (this.f.screen ? this.at.clone() : posOf(this.u).clone().add(new V3(0, 1.2, 0))).add(new V3(0, 0.85, 0));
-    g.position.copy(this.home); scene.add(g); this.panel = g; this.glow = glow;
-    this.sel = 0; this.shopMsg = ''; this.shopMsgUntil = 0; this.shopCol = null; this.nextBuy = 0;
-    const inv = new THREE.Matrix4(), loc = () => { g.updateMatrixWorld(true); return inv.copy(g.matrixWorld).invert(); };
-    const tap = (x0, y0, x1, y1, fn) => {   // a tappable part of the panel (in its own space)
-      const lb = new THREE.Box3(new V3(x0, y0, -0.15), new V3(x1, y1, 0.15));
-      poke32({
-        has: q => lb.containsPoint(q.clone().applyMatrix4(loc())),
-        ray: (o, d) => { const r = new THREE.Ray(o.clone(), d.clone()).applyMatrix4(loc()), hit = r.intersectBox(lb, new V3()); return hit ? hit.distanceTo(r.origin) : -1; },
-      }, fn, 0.3, 0.35).top = true;
-    };
-    tap(-W / 2, -H / 2, W / 2, H / 2, h => this.press(h));
-    // the shop's buttons under the screen: < BUY >
-    this.btns = [['<', -0.33, 0.22, () => this.pick(-1)], ['BUY', 0, 0.38, h => this.buy(h)], ['>', 0.33, 0.22, () => this.pick(1)]].map(([label, x, w, fn]) => {
-      const P = new Pix(label === 'BUY' ? 128 : 64, 48, { mips: false }); P.mat.side = THREE.DoubleSide;
-      const m = new THREE.Mesh(new THREE.PlaneGeometry(w, BH), P.mat); m.position.set(x, BY, 0.004); m.renderOrder = 991; P.mat.depthTest = false; P.mat.depthWrite = false; g.add(m);
-      tap(x - w / 2, BY - BH / 2, x + w / 2, BY + BH / 2, fn);
-      return { label, P, down: 0 };
-    });
-    this.drawBtns();
-  }
-  drawBtns() {
-    const it = BOLT_CATALOG[this.sel], ok = Coins.bolts >= it.price;
-    for (const b of this.btns) {
-      const P = b.P, down = clock.t < b.down, buy = b.label === 'BUY';
-      P.clearSolid(down ? [20, 90, 55, 255] : [6, 16, 11, 255]);
-      const col = buy && !ok ? [60, 90, 70, 255] : [80, 255, 160, 255];
-      P.outline(1, 1, P.w - 2, P.h - 2, col); P.outline(2, 2, P.w - 4, P.h - 4, col);
-      P.line(TITLE || TEXT, idiv(P.w, 2), 14, b.label, { scale: 2, colours: buy && !ok ? RED32 : GREEN32 }, true); P.show();
-    }
-  }
-  pick(d) {
-    this.sel = (this.sel + d + BOLT_CATALOG.length) % BOLT_CATALOG.length; this.btns[d < 0 ? 0 : 2].down = clock.t + 0.2;
-    uiSfx(this.f.clickSound, this.at, 0.6); this.shopMsg = ''; this.shown = null;
-  }
-  shopSay(s, col) { this.shopMsg = s; this.shopCol = col; this.shopMsgUntil = clock.t + 3; this.shown = null; }
-  buy(hand) {
-    const h = hand ?? Toast.nearerHand(this.at), it = BOLT_CATALOG[this.sel]; this.btns[1].down = clock.t + 0.25; this.shown = null;
-    if (clock.t < this.nextBuy) return; this.nextBuy = clock.t + 0.8;
-    const need = it.price - Coins.bolts;
-    if (need > 0) { uiSfx(this.f.denySound, this.at); this.shopSay('NEED ' + need + ' MORE BOLTS', RED32); Toast.show(h, 'STASH SHOP', 'NEED ' + need + ' MORE BOLTS FOR ' + it.label, true); return; }
-    if (!(META && META.models && META.models[it.model])) { uiSfx(this.f.denySound, this.at); this.shopSay('SOLD OUT', RED32); Toast.show(h, 'STASH SHOP', it.label + ' IS SOLD OUT', true); return; }
-    Coins.spendBolts(it.price);
-    const n = new Item(it.model, this.tray.clone().add(new V3(0, 0.12, 0)), new Q().setFromEuler(new THREE.Euler(0, Math.random() * 6, 0)));
-    n.label = it.label; n.coins = Math.max(1, Math.round(it.price * 0.35)); n.lasts = 0;
-    uiSfx(this.f.ejectSound || this.f.clickSound, this.tray); this.shopSay('BOUGHT ' + it.label + '!', GREEN32);
-    Toast.show(h, 'BOUGHT ' + it.label, 'IT DROPPED IN THE TRAY (-' + it.price + ' BOLTS)', false);
+  newScreen() {   // its new screen: a big glowing panel of its own over the machine, turned to face you, and tappable
+    this.fp = new FloatPanel32(this.u, this.f.screen ? this.at.clone() : posOf(this.u).clone().add(new V3(0, 1.2, 0)), []);
+    this.N = this.fp.N; this.fp.tap(-this.fp.W / 2, -this.fp.H / 2, this.fp.W / 2, this.fp.H / 2, h => this.press(h));
   }
   drawNew(awake, flash) {
-    const n = STASH32.list.length, name = m => { const c = BOLT_CATALOG.find(c => c.model === m); return c ? c.label : String(m).replace(/^Gilla_Item_/, '').replace(/([a-z])([A-Z])/g, '$1 $2').toUpperCase(); };
-    const it = BOLT_CATALOG[this.sel], ok = Coins.bolts >= it.price, msg = clock.t < this.shopMsgUntil ? this.shopMsg : '';
-    const lines = [
-      [n + ' / ' + STASH32.most + ' STORED' + (n ? '  NEXT: ' + name(STASH32.list[n - 1]) : ''), Look.White],
-      flash ? [flash, flash === 'FULL' || flash === 'EMPTY' ? RED32 : GREEN32] : [!awake ? 'COME CLOSER' : n ? 'TAP HERE TO TAKE ONE OUT' : 'DROP ITEMS IN THE TOP TO STORE', awake ? Look.Soft : Look.Dim],
-      ['- - - - SHOP - - - -', GREEN32],
-      [it.label + '   ' + it.price + ' BOLTS', ok ? Look.White : RED32],
-      [it.line1, Look.Soft],
-      ['YOU HAVE ' + Coins.bolts.toLocaleString('en-US') + ' BOLTS', Look.Soft],
-      msg ? [msg, this.shopCol || GREEN32] : ['< > PICK AN ITEM, THEN BUY', Look.Dim],
-      [(this.sel + 1) + ' / ' + BOLT_CATALOG.length, Look.Dim],
-    ];
-    drawCard(this.N, 'STASH', lines, GREEN32); this.drawBtns();
+    const n = STASH32.list.length;
+    const lines = [[n + ' / ' + STASH32.most + ' STORED', Look.White], flash ? [flash, flash === 'FULL' || flash === 'EMPTY' ? RED32 : GREEN32] : null];
+    if (!n) lines.push(['EMPTY', Look.Dim], ['BUY ITEMS AT THE BOLT SHOP', Look.Soft], ['AND DROP THEM IN THE TOP', Look.Soft]);
+    else { STASH32.list.slice(-3).reverse().forEach((m, i) => lines.push([(i ? '' : 'NEXT OUT: ') + itemName32(m), i ? Look.Soft : GREEN32])); if (n > 3) lines.push(['+' + (n - 3) + ' MORE', Look.Dim]); }
+    while (lines.length < 6) lines.push(null);
+    lines.push([!awake ? 'COME CLOSER' : renderer.xr.isPresenting ? 'TOUCH HERE TO TAKE ONE OUT' : 'TAP HERE: PUT IN / TAKE OUT', awake ? GREEN32 : Look.Dim]);
+    drawCard(this.N, 'STASH', lines, GREEN32);
   }
   press(hand) {
     const h = hand ?? Toast.nearerHand(this.at);
@@ -11052,21 +11077,10 @@ class Stash32 {
       const it = new Item(model, this.tray.clone().add(new V3(0, 0.12, 0)), new Q().setFromEuler(new THREE.Euler(0, Math.random() * 6, 0)));
       it.lasts = 0; uiSfx(this.f.ejectSound, this.tray); this.say('HERE YOU GO');
     } else if (!STASH32.list.length) this.queue = 0;
-    if (this.panel) {   // the new screen: turn to face you, bob a little, glow
-      if (!this.lifted && this.u.g) {   // once the machine's model is in: float the screen clear of its top
-        const mg = groupOf(this.u.g);
-        if (mg) { mg.updateMatrixWorld(true); const bx = new THREE.Box3().setFromObject(mg); if (!bx.isEmpty()) { this.lifted = true; this.home.y = Math.max(this.home.y, bx.max.y + 0.62); } }
-      }
-      const show = near32(this.home, 14); this.panel.visible = show;
-      if (show) {
-        const h = headWorld(); this.panel.position.copy(this.home).add(new V3(0, Math.sin(clock.t * 1.6) * 0.03, 0));
-        this.panel.rotation.set(0, Math.atan2(h.x - this.panel.position.x, h.z - this.panel.position.z), 0);
-        this.glow.material.opacity = 0.4 + 0.2 * Math.sin(clock.t * 3);
-      }
-    }
-    const flash = clock.t < this.flashUntil ? this.flash : '', key = awake + '|' + STASH32.list.join(',') + '|' + flash + '|' + (this.panel ? this.sel + '|' + Coins.bolts + '|' + (clock.t < this.shopMsgUntil) + '|' + this.btns.map(b => clock.t < b.down).join() : '');
+    if (this.fp) this.fp.update();
+    const flash = clock.t < this.flashUntil ? this.flash : '', key = awake + '|' + STASH32.list.join(',') + '|' + flash;
     if (key === this.shown) return; this.shown = key;
-    if (this.N) this.drawNew(awake, flash);
+    if (this.fp) this.drawNew(awake, flash);
     if (!awake) { drawCard(this.P, 'STASH', [null, ['COME CLOSER', Look.Dim]]); return; }
     drawCard(this.P, 'STASH', [[STASH32.list.length + ' / ' + STASH32.most + ' STORED', Look.White],
       [flash || 'DROP THINGS IN THE TOP', flash ? (flash === 'FULL' || flash === 'EMPTY' ? RED32 : GREEN32) : Look.Soft],
