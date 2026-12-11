@@ -1,16 +1,8 @@
 # Gilla WebXR
 
-## The website (Vercel, or GitHub Pages)
-Static site — Vercel Framework Preset **Other**, no build command. `index.html` is **the whole game in one file**
-(about 30 MB): every script, model, song and picture is inside it. The map, textures and sound effects load from the
-asset site set in `config.js`.
-
-`index-dev.html` is the same page using the separate files (`game.js`, `models/`, …). After changing any of them,
-rebuild the one-file page:
-
-```
-python3 tools/build_one_file.py . index.html
-```
+## The website (Vercel)
+Static site — Vercel Framework Preset **Other**, no build command. `index.html` is the entry page; the map and
+textures load from the asset site set in `config.js`.
 
 ## Multiplayer (Render, free)
 `server/` is the game server: rooms, chat, voice-chat setup, game modes, and the owner rule
