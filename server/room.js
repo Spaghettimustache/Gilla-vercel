@@ -61,6 +61,9 @@ function isBanned(conn, device) {
 //       20 s, is in); the lava then rises, faster and faster, for up to 200 s. Out = touched the lava; done = reached the flag
 //       (in order, with bolts: 500, 300, then 150). Over when time's up or nobody's left climbing; the room's told each change.
 const LAVA_COUNTDOWN = 6000, LAVA_LENGTH = 200000, LAVA_LATE = 20000, LAVA_PRIZES = [500, 300, 150], LAVA_FASTEST = 40000;   // (six levels: nobody's up it in under 40 s)
+// ---- the movie theater: what's on its screen, per room (anyone can pick; everyone in the room sees the same)
+const roomTv = new Map();   // room code -> { id, title, by, startedAt }
+function tvMessage(code) { const T = roomTv.get(code); return T ? { t: 'tv', id: T.id, title: T.title, by: T.by, at: Date.now() - T.startedAt } : { t: 'tv', id: '' }; }
 const lavaRounds = new Map();   // room code -> { phase, round, startsAt, endsAt, overAt, players: Map(id -> { state, place }) }
 let lavaRoundNo = 0;
 function lavaMessage(code) {
@@ -74,6 +77,7 @@ function lavaDrop(p) {   // someone's gone (left the room or the server): out of
   const me = L.players.get(p.id); if (me.state === 'in') { L.players.delete(p.id); lavaTell(p.room); }
 }
 function lavaTick(now) {
+  if (now - (lavaTick.tvAt || 0) > 5000) { lavaTick.tvAt = now; for (const code of [...roomTv.keys()]) if (!roomPlayers(code).length) roomTv.delete(code); }   // (an empty room's screen goes off)
   for (const [code, L] of lavaRounds) {
     if (!roomPlayers(code).length) { lavaRounds.delete(code); continue; }
     if (L.phase === 1 && now >= L.startsAt) { L.phase = 2; lavaTell(code); }
@@ -190,6 +194,7 @@ function joinPlayer(conn, input, room) {
   sendWelcome(conn, p);
   if (roomEvents.has(code)) conn.send(eventMessage(code));
   if (lavaRounds.has(code)) conn.send(lavaMessage(code));
+  if (roomTv.has(code)) conn.send(tvMessage(code));
   if (isNew || oldTopic !== topic) queuePublish(topic, { t: 'join', ...publicPlayer(p) }, { except: [conn.id] });
   else queuePublish(topic, { t: 'profile', id: p.id, name: p.name, color: p.color, lv: p.lv, cos: p.cos, mon: p.mon, black: !!p.black, ghost666: !!p.ghost666, title: isOwner(p) ? 'OWNER' : '' }, { except: [conn.id] });
   if (oldRoom && oldRoom !== code) publishModes(oldRoom, room);
@@ -452,6 +457,14 @@ export const room = {
       if (!isOwner(p) || !roomEvents.has(p.room)) return;
       roomEvents.delete(p.room);
       queuePublish(p.topic, { t: 'event', kind: '' });
+      return;
+    }
+    if (input.t === 'tvPlay' || input.t === 'tvStop') {   // the movie theater's screen
+      if (now - (p.tvAt || 0) < 1500) return; p.tvAt = now;
+      if (input.t === 'tvStop') { roomTv.delete(p.room); queuePublish(p.topic, { t: 'tv', id: '', by: p.name }); return; }
+      const id = String(input.id || ''); if (!/^[\w-]{11}$/.test(id)) return;
+      roomTv.set(p.room, { id, title: String(input.title || '').replace(/[\u0000-\u001f]/g, '').slice(0, 120), by: p.name, startedAt: now - Math.max(0, Math.min(36e6, Number(input.from) || 0) * 1000) });
+      queuePublish(p.topic, tvMessage(p.room));
       return;
     }
     if (input.t === 'lavaJoin') {

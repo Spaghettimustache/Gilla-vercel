@@ -9,6 +9,7 @@
 import http from 'node:http';
 import crypto from 'node:crypto';
 import roomServer, { room } from './room.js';
+import { search as ytSearch } from './yt.js';
 
 const PORT = Number(process.env.PORT) || 8080;
 const MAX_MESSAGE = 1 << 20;          // 1 MB: anything bigger is dropped (the room itself stops at 50 KB)
@@ -111,6 +112,11 @@ function attach(socket, conn) {
 const server = http.createServer(async (req, res) => {
   res.setHeader('Access-Control-Allow-Origin', '*');
   if (req.url === '/' || req.url === '/health') { res.writeHead(200, { 'content-type': 'text/plain' }); res.end('Gilla game server is running\n'); return; }
+  if (req.url.startsWith('/yt?')) {   // the movie theater's YouTube search
+    let list = [];
+    try { list = await ytSearch(new URL(req.url, 'http://x').searchParams.get('q')); } catch (e) { console.warn('yt', e.message); }
+    res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify(list)); return;
+  }
   try {
     const r = await roomServer.fetch(new Request('http://localhost' + req.url, { method: req.method }));
     res.writeHead(r.status, { 'content-type': r.headers.get('content-type') || 'text/plain' });

@@ -4480,7 +4480,7 @@ const ModMenu = {
   pages() {
     try { if (mmwFighting()) return [{ title: 'MOD MENU WARS', items: MMW_ITEMS }]; } catch { }   // (MOD MENU WARS: its menu, and only that)
     const out = [];
-    if (LAVA.me) out.push({ title: 'FLOOR IS LAVA', items: [['Leave Game', 'lavaLeave']] });
+    if (TH.inside) out.push({ title: 'MOVIE THEATER', items: [['Search YouTube', 'theaterSearch'], ['Leave Theater', 'theaterLeave']] });
     if (myRoom === 'MMWLOBBY') out.push({ title: 'MOD MENU WARS', items: [['Leave Lobby', 'mmwLeave']] });
     if (OWNER.on) out.push({ title: ({ mod: 'MOD', modeler: 'MODELER' })[OWNER.role] || 'OWNER', items: [...roleItems(), ['RGB', 'rgb']] });
     if (!OWNER.on && mmwFighting()) out.push({ title: 'MOD MENU WARS', items: MMW_ITEMS });
@@ -4518,7 +4518,7 @@ const ModMenu = {
     Look.rule(P.px, 256, 256, 10, 245, 30);
     if (p.keyboard) drawAnnounceKeys(P);
     else p.items.forEach(([label, key, val], i) => {
-      const action = key === 'teleportPlayer' || key === 'giveBolts' || key === 'lavaLeave' || key === 'teleportExperiment' || key === 'bringAll' || key === 'tripodToggle', mark = key === 'giveBolts' ? 'GIVE' : key === 'mfHuggyWuggy' ? (MORPH.mine === 'HuggyWuggy' ? 'ON / ONLY OWNER' : 'ONLY OWNER') : key === 'tripodToggle' ? (TRIPOD.active ? 'ON' : 'GO') : action ? 'GO' : key === 'teleportNone' ? '—' : (val !== undefined ? (MOD[key] === val ? 'ON' : 'OFF') : (ghostMenuOn(key) ? 'ON' : 'OFF'));
+      const action = key === 'teleportPlayer' || key === 'giveBolts' || key === 'lavaLeave' || key === 'theaterLeave' || key === 'theaterSearch' || key === 'teleportExperiment' || key === 'bringAll' || key === 'tripodToggle', mark = key === 'giveBolts' ? 'GIVE' : key === 'mfHuggyWuggy' ? (MORPH.mine === 'HuggyWuggy' ? 'ON / ONLY OWNER' : 'ONLY OWNER') : key === 'tripodToggle' ? (TRIPOD.active ? 'ON' : 'GO') : action ? 'GO' : key === 'teleportNone' ? '—' : (val !== undefined ? (MOD[key] === val ? 'ON' : 'OFF') : (ghostMenuOn(key) ? 'ON' : 'OFF'));
       const on = key === 'teleportPlayer' && remotes.has(val), y = 38 + i * 26;
       P.fill(10, y, 236, 22, on ? Look.PickedBand : (i & 1 ? Look.Band : Look.OtherBand));
       P.line(TEXT, 18, y + 8, label, { scale: 1, bold: on, colours: on ? Look.White : Look.Soft });
@@ -4540,6 +4540,8 @@ const ModMenu = {
     const [, key, val] = it;
     if (key === 'teleportPlayer') { teleportToPlayer(val); return; }
     else if (key === 'lavaLeave') { lavaLeave(); return; }
+    else if (key === 'theaterLeave') { theaterLeave(); return; }
+    else if (key === 'theaterSearch') { theaterSearchOpen(); return; }
     else if (key === 'giveBolts') {   // the owner gives that player 1000 bolts (the Bolt Shop's money, for items)
       const self = val === 'me', r = self ? { name: 'YOURSELF' } : remotes.get(val);
       if (!OWNER.on || OWNER.role !== 'owner' || !r || !net.open) { sfx('audio/Shop_Error.ogg', this.mesh.position, 0.5); Toast.show(1, 'GIVE 1000 BOLTS', !net.open ? 'NOT CONNECTED' : 'OWNER ONLY', true); return; }
@@ -8831,6 +8833,299 @@ function updateMmw(dt) {
 }
 // (TRAITOR's old names, for what still calls them)
 
+// ===== THE MOVIE THEATER (on MOD MENU WARS' old pod, where FLOOR IS LAVA was: its PLAY button and the ape's sign take
+//       you in). A real cinema: stadium seats, curtains, a projector beam, and a big screen playing YouTube. A browser
+//       can't draw a YouTube video into the 3D world, so the real YouTube player is laid over the screen, warped to fit
+//       it from wherever you look (phones, tablets and computers; not inside a VR headset). The search panels by the
+//       screen look videos up (through the game server); whatever's picked plays for everyone in the room, in step.
+const TH = { O: null, root: null, sw: 13, sh: 13 * 9 / 16, screen: null, screenTex: null, kiosks: [], col: null, fog: null, inside: false, told: false,
+  vid: { id: '', title: '', by: '', t0: 0 }, frame: null, loadedId: '', ui: null, pressAt: 0, stars: null, beam: null, shownKey: '' };
+function theaterOrigin() { const s = META.spawn.pos; return new V3(s[0] + 2600, s[1] + 30, s[2] - 2600); }
+function theaterHere(p) { if (!TH.root) return false; const l = p.clone().sub(TH.O); return Math.abs(l.x) < 9.6 && l.z > -14 && l.z < 12 && l.y > -3 && l.y < 10; }
+function theaterMerge(geos) {   // many boxes -> one mesh's geometry (one draw for all the seats)
+  const parts = geos.map(g => g.index ? g.toNonIndexed() : g), n = parts.reduce((k, g) => k + g.attributes.position.count, 0);
+  const out = new THREE.BufferGeometry();
+  for (const [name, size] of [['position', 3], ['normal', 3], ['uv', 2]]) {
+    const a = new Float32Array(n * size); let o = 0; for (const g of parts) { a.set(g.attributes[name].array, o); o += g.attributes[name].array.length; }
+    out.setAttribute(name, new THREE.BufferAttribute(a, size));
+  }
+  return out;
+}
+function theaterTap(mesh, w, h, fn) {   // a tappable flat thing (in its own space: w x h, facing +z)
+  const lb = new THREE.Box3(new V3(-w / 2, -h / 2, -0.2), new V3(w / 2, h / 2, 0.25)), inv = new THREE.Matrix4();
+  const loc = () => { mesh.updateMatrixWorld(true); return inv.copy(mesh.matrixWorld).invert(); };
+  poke32({
+    has: q => mesh.visible && lb.containsPoint(q.clone().applyMatrix4(loc())),
+    ray: (o, d) => { if (!mesh.visible) return -1; const r = new THREE.Ray(o.clone(), d.clone()).applyMatrix4(loc()), hit = r.intersectBox(lb, new V3()); return hit ? hit.distanceTo(r.origin) : -1; },
+  }, fn, 0.6, 0.3).top = true;
+}
+function theaterSign(text, sub, w, hue = '#ffcf4a') {
+  const t = lavaCanvasTex(1024, 300, (g, cw) => {
+    g.fillStyle = 'rgba(12,6,10,0.92)'; g.fillRect(0, 0, cw, 300);
+    for (let x = 22; x < cw; x += 34) for (const y of [16, 284]) { g.fillStyle = '#fff1b0'; g.beginPath(); g.arc(x, y, 7, 0, 7); g.fill(); }   // marquee bulbs
+    g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = hue; g.shadowColor = hue; g.shadowBlur = 24;
+    let fs = 140; g.font = '900 ' + fs + 'px sans-serif'; while (g.measureText(text).width > cw - 70 && fs > 30) { fs -= 4; g.font = '900 ' + fs + 'px sans-serif'; } g.fillText(text, cw / 2, 128);
+    g.shadowBlur = 0; fs = 44; g.font = 'bold ' + fs + 'px sans-serif'; while (g.measureText(sub).width > cw - 70 && fs > 16) { fs -= 2; g.font = 'bold ' + fs + 'px sans-serif'; }
+    g.fillStyle = '#f3e6ff'; g.fillText(sub, cw / 2, 232);
+  });
+  return new THREE.Mesh(new THREE.PlaneGeometry(w, w * 300 / 1024), new THREE.MeshBasicMaterial({ map: t, transparent: true, side: THREE.DoubleSide, fog: false }));
+}
+function theaterWrap(g, s, x, y, maxW, lh, maxLines) {   // canvas text, wrapped
+  const words = String(s).split(/\s+/); let line = '', n = 0;
+  for (const w of words) { const t = line ? line + ' ' + w : w; if (g.measureText(t).width > maxW && line) { g.fillText(line, x, y + n * lh); n++; line = w; if (n >= maxLines) return; } else line = t; }
+  if (line && n < maxLines) g.fillText(n === maxLines - 1 && g.measureText(line).width > maxW ? line.slice(0, 40) + '...' : line, x, y + n * lh);
+}
+function drawTheaterScreen() {   // the 3D screen under the video (seen while it loads, in VR, and with nothing on)
+  const c = TH.screenTex.image, g = c.getContext('2d'), W = c.width, H = c.height, v = TH.vid;
+  const gr = g.createRadialGradient(W / 2, H / 2, 40, W / 2, H / 2, W * 0.7); gr.addColorStop(0, '#1d1830'); gr.addColorStop(1, '#05040a'); g.fillStyle = gr; g.fillRect(0, 0, W, H);
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillStyle = '#ffcf4a'; g.shadowColor = '#ffcf4a'; g.shadowBlur = 30; g.font = '900 110px sans-serif'; g.fillText('GILLA CINEMA', W / 2, H * 0.3); g.shadowBlur = 0;
+  g.fillStyle = '#e8ddff'; g.font = 'bold 40px sans-serif';
+  if (!v.id) { g.fillText('NOTHING ON YET', W / 2, H * 0.52); g.fillStyle = '#9fffc8'; g.font = 'bold 34px sans-serif'; theaterWrap(g, 'TAP A SEARCH PANEL BY THE SCREEN TO PICK A VIDEO', W / 2, H * 0.66, W - 140, 42, 2); }
+  else {
+    g.fillText('NOW PLAYING', W / 2, H * 0.5); g.fillStyle = '#ffffff'; g.font = 'bold 46px sans-serif'; theaterWrap(g, v.title || v.id, W / 2, H * 0.62, W - 120, 54, 2);
+    g.fillStyle = '#9fffc8'; g.font = 'bold 30px sans-serif';
+    theaterWrap(g, renderer.xr.isPresenting ? 'YOUTUBE CAN\'T PLAY INSIDE A VR HEADSET: WATCH ON A PHONE, TABLET OR COMPUTER' : 'LOADING...', W / 2, H * 0.84, W - 120, 36, 2);
+  }
+  TH.screenTex.needsUpdate = true;
+}
+function drawTheaterKiosk(k) {
+  const c = k.tex.image, g = c.getContext('2d'), W = c.width, H = c.height, v = TH.vid;
+  g.fillStyle = '#07080d'; g.fillRect(0, 0, W, H); g.strokeStyle = '#35ff9a'; g.lineWidth = 10; g.strokeRect(5, 5, W - 10, H - 10);
+  g.strokeStyle = '#ffffff'; g.lineWidth = 12; g.beginPath(); g.arc(96, 92, 38, 0, 7); g.stroke(); g.beginPath(); g.moveTo(124, 120); g.lineTo(160, 156); g.stroke();   // a magnifier
+  g.textAlign = 'left'; g.textBaseline = 'middle'; g.fillStyle = '#ffffff'; g.font = '900 62px sans-serif'; g.fillText('SEARCH', 190, 70); g.fillText('YOUTUBE', 190, 136);
+  g.fillStyle = '#35ff9a'; g.font = 'bold 40px sans-serif'; g.textAlign = 'center'; g.fillText(renderer.xr.isPresenting ? 'PHONE / TABLET / PC ONLY' : 'TAP HERE', W / 2, 228);
+  g.fillStyle = '#b9b2d6'; g.font = 'bold 26px sans-serif'; g.fillText(v.id ? 'NOW PLAYING:' : 'NOTHING PLAYING', W / 2, 284);
+  if (v.id) { g.fillStyle = '#ffffff'; g.font = 'bold 28px sans-serif'; theaterWrap(g, v.title || v.id, W / 2, 322, W - 60, 32, 2); }
+  k.tex.needsUpdate = true;
+}
+function buildTheater() {
+  if (TH.root || !META || !META.spawn) return TH.root;
+  const O = TH.O = theaterOrigin(), root = TH.root = new THREE.Group(); root.position.copy(O); scene.add(root);
+  const carpet = lavaCanvasTex(256, 256, (g, w, h) => {
+    g.fillStyle = '#1a1030'; g.fillRect(0, 0, w, h);
+    const cols = ['#e04a6a', '#4ad0ff', '#ffcf4a', '#7a5aff'];
+    for (let i = 0; i < 60; i++) { g.fillStyle = cols[i % 4]; g.save(); g.translate(Math.random() * w, Math.random() * h); g.rotate(Math.random() * 6); g.fillRect(-7, -2, 14, 4); g.restore(); }
+    for (let i = 0; i < 40; i++) { g.strokeStyle = cols[(i + 1) % 4]; g.lineWidth = 2; g.beginPath(); g.arc(Math.random() * w, Math.random() * h, 4 + Math.random() * 5, 0, 7); g.stroke(); }
+  }, true);
+  const wallT = lavaCanvasTex(256, 256, (g, w, h) => {
+    g.fillStyle = '#3a0f1c'; g.fillRect(0, 0, w, h);
+    for (let x = 0; x < w; x += 64) { const gr = g.createLinearGradient(x, 0, x + 64, 0); gr.addColorStop(0, '#2a0913'); gr.addColorStop(0.5, '#561a2b'); gr.addColorStop(1, '#2a0913'); g.fillStyle = gr; g.fillRect(x + 3, 0, 58, h); }
+  }, true);
+  const velvet = lavaCanvasTex(256, 64, (g, w, h) => { for (let x = 0; x < w; x++) { const k = 0.5 + 0.5 * Math.sin(x / w * Math.PI * 12); g.fillStyle = `rgb(${110 + k * 100 | 0},${8 + k * 14 | 0},${20 + k * 18 | 0})`; g.fillRect(x, 0, 1, h); } }, true);
+  const seatT = lavaCanvasTex(64, 64, (g, w, h) => { g.fillStyle = '#9a1226'; g.fillRect(0, 0, w, h); g.fillStyle = 'rgba(255,255,255,0.06)'; for (let y = 0; y < h; y += 8) g.fillRect(0, y, w, 3); }, true);
+  const mat = (map, rx, ry, extra = {}) => { const t = map.clone(); t.needsUpdate = true; t.repeat.set(rx, ry); return new THREE.MeshMatcapMaterial({ matcap, map: t, ...extra }); };
+  const plain = c => new THREE.MeshMatcapMaterial({ matcap, color: c }), glow = c => new THREE.MeshBasicMaterial({ color: c, fog: false });
+  const coll = [];
+  const box = (w, h, d, x, y, z, m, collide = true) => { const g = new THREE.BoxGeometry(w, h, d); g.translate(x, y, z); root.add(new THREE.Mesh(g, m)); if (collide) coll.push(g.clone().translate(O.x, O.y, O.z)); return g; };
+  // the room: 19 m wide, 26 m long, 9 m high; the screen at the front (-z), you look at it from the seats (+z)
+  box(19.2, 0.4, 26, 0, -0.2, -1, mat(carpet, 6, 8));
+  box(0.4, 9.4, 26, -9.5, 4.5, -1, mat(wallT, 6, 2)); box(0.4, 9.4, 26, 9.5, 4.5, -1, mat(wallT, 6, 2));
+  box(19.2, 9.4, 0.4, 0, 4.5, -13.8, plain(0x14060c)); box(19.2, 9.4, 0.4, 0, 4.5, 11.8, mat(wallT, 5, 2));
+  box(19.2, 0.4, 26, 0, 9.2, -1, plain(0x0b0710));
+  box(18.6, 0.6, 2.6, 0, 0.3, -12.3, plain(0x2a1810));   // the stage
+  // stadium seating: 8 rows, each 0.3 m higher; an aisle up the middle
+  const seats = [], backs = [], arms = [], ROWS = 8, RZ = k => -5 + k * 1.6, RY = k => 0.3 * k;
+  for (let k = 1; k < ROWS; k++) { const z0 = RZ(k); box(18.6, RY(k), 11.6 - z0, 0, RY(k) / 2, (z0 + 11.6) / 2, mat(carpet, 5, 3)); }
+  for (let k = 0; k < ROWS; k++) {
+    const y = RY(k), z = RZ(k) + 0.75;
+    for (let x = -8.0; x <= 8.01; x += 0.8) {
+      if (Math.abs(x) < 1.1) continue;
+      seats.push(new THREE.BoxGeometry(0.62, 0.14, 0.55).translate(x, y + 0.45, z));
+      backs.push(new THREE.BoxGeometry(0.62, 0.8, 0.12).translate(x, y + 0.82, z + 0.36).rotateX(0));
+      arms.push(new THREE.BoxGeometry(0.07, 0.36, 0.5).translate(x - 0.35, y + 0.56, z + 0.05));
+      arms.push(new THREE.BoxGeometry(0.62, 0.3, 0.05).translate(x, y + 0.2, z - 0.2));   // (the seat's front)
+    }
+    for (const sx of [-0.55, 0.55]) { const l = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.05, 0.12), glow(0x4ad0ff)); l.position.set(sx, y + 0.04, RZ(k) + 0.08); root.add(l); }   // aisle lights
+  }
+  root.add(new THREE.Mesh(theaterMerge(seats), mat(seatT, 1, 1)), new THREE.Mesh(theaterMerge(backs), mat(seatT, 1, 2)), new THREE.Mesh(theaterMerge(arms), plain(0x1a1a1f)));
+  // the screen, its frame, the curtains
+  const SC = new V3(0, 4.75, -13.45);
+  box(TH.sw + 0.6, TH.sh + 0.6, 0.2, SC.x, SC.y, SC.z - 0.12, plain(0x050505), false);
+  const sc = document.createElement('canvas'); sc.width = 1024; sc.height = 576; TH.screenTex = new THREE.CanvasTexture(sc); TH.screenTex.colorSpace = THREE.SRGBColorSpace;
+  TH.screen = new THREE.Mesh(new THREE.PlaneGeometry(TH.sw, TH.sh), new THREE.MeshBasicMaterial({ map: TH.screenTex, fog: false })); TH.screen.position.copy(SC); root.add(TH.screen);
+  box(2.7, 8.8, 0.35, -8.15, 4.4, -13.1, mat(velvet, 2, 1), false); box(2.7, 8.8, 0.35, 8.15, 4.4, -13.1, mat(velvet, 2, 1), false);
+  box(19.2, 0.6, 0.4, 0, 8.75, -13.05, mat(velvet, 8, 1), false);
+  // warm sconces along the walls; stars on the ceiling; the projector's beam from the booth at the back
+  for (let z = -9; z <= 9; z += 4.5) for (const sx of [-9.27, 9.27]) { const l = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.5, 0.3), glow(0xffb45a)); l.position.set(sx, 5.2, z); root.add(l); }
+  const sg = new THREE.BufferGeometry(), sp = new Float32Array(420 * 3);
+  for (let i = 0; i < 420; i++) { sp[i * 3] = (Math.random() - 0.5) * 18.4; sp[i * 3 + 1] = 8.97; sp[i * 3 + 2] = -12 + Math.random() * 23.4; }
+  sg.setAttribute('position', new THREE.BufferAttribute(sp, 3));
+  TH.stars = new THREE.Points(sg, new THREE.PointsMaterial({ color: 0xfff2c0, size: 0.05, transparent: true, opacity: 0.9, fog: false })); root.add(TH.stars);
+  box(1.6, 0.8, 0.1, 0, 7.4, 11.55, glow(0xfff0c8), false);
+  const L = 24.6, beamGeo = new THREE.CylinderGeometry(3.4, 0.3, L, 32, 1, true); beamGeo.rotateX(-Math.PI / 2);
+  TH.beam = new THREE.Mesh(beamGeo, new THREE.MeshBasicMaterial({ color: 0xbfd8ff, transparent: true, opacity: 0.05, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false }));
+  TH.beam.position.set(0, 6.05, -1.05); TH.beam.rotation.x = -Math.atan2(7.4 - 4.75, L); root.add(TH.beam);
+  // signs: the name over the back, EXIT (tap to leave) over the door
+  const name = theaterSign('GILLA CINEMA', 'NOW SHOWING: ANYTHING ON YOUTUBE', 6.5); name.position.set(0, 7.0, 11.5); name.rotation.y = Math.PI; root.add(name);
+  box(2.0, 3.0, 0.1, -6.5, 1.5 + RY(ROWS - 1) * 0, 11.55, plain(0x120a08), false);
+  const exit = theaterSign('EXIT', 'TAP TO LEAVE THE THEATER', 2.2, '#4aff7a'); exit.position.set(-6.5, 3.9, 11.45); exit.rotation.y = Math.PI; root.add(exit);
+  theaterTap(exit, 2.2, 2.2 * 300 / 1024, () => theaterLeave());
+  // the search panels: one each side of the screen, turned toward the seats
+  for (const side of [-1, 1]) {
+    const k = { tex: null, mesh: null }, kc = document.createElement('canvas'); kc.width = 512; kc.height = 384;
+    k.tex = new THREE.CanvasTexture(kc); k.tex.colorSpace = THREE.SRGBColorSpace;
+    const at = new V3(side * 6.6, 0, -8.9);
+    box(0.5, 1.1, 0.4, at.x, 0.55, at.z, plain(0x22222a));
+    k.mesh = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 1.05), new THREE.MeshBasicMaterial({ map: k.tex, fog: false, side: THREE.DoubleSide }));
+    k.mesh.position.set(at.x, 1.65, at.z); k.mesh.rotation.set(-0.25, -side * 0.45, 0, 'YXZ'); root.add(k.mesh);
+    const back = new THREE.Mesh(new THREE.PlaneGeometry(1.52, 1.17), glow(0x35ff9a)); back.position.set(0, 0, -0.02); k.mesh.add(back);
+    theaterTap(k.mesh, 1.4, 1.05, () => theaterSearchOpen());
+    drawTheaterKiosk(k); TH.kiosks.push(k);
+  }
+  theaterTap(TH.screen, TH.sw, TH.sh, () => { if (!TH.vid.id || renderer.xr.isPresenting) theaterSearchOpen(); });   // (with nothing on, the screen itself)
+  colCells.set('theater:room', TH.col = lavaCol(coll));
+  drawTheaterScreen();
+  return root;
+}
+function theaterSpot(i = 0) {   // a seat-row aisle spot, facing the screen
+  const k = 3 + (i % 3), at = TH.O.clone().add(new V3(((i >> 2) % 2 ? 0.4 : -0.4) * (i % 2 ? 1 : 0), 0.3 * k + 0.05, -5 + k * 1.6 + 0.3));
+  return { pos: at.toArray(), fwd: [0, 0, -1] };
+}
+function theaterPress() {   // the pod's PLAY button (and the ape's sign): into the theater
+  if (clock.t - TH.pressAt < 0.8) return; TH.pressAt = clock.t;
+  sfx('audio/Gilla_ButtonPress_1.ogg', TR.stand ? TR.stand.buttonAt : headWorld(), 0.8);
+  if (!buildTheater()) return;
+  const s = theaterSpot(Math.floor(Math.random() * 8)); teleport(s.pos, s.fwd); TH.told = false;
+}
+function theaterLeave() { theaterSearchClose(); const s = baseSpawn(); teleport(s.pos, s.fwd); }
+function theaterPlay(id, title) {
+  if (net.open) net.send({ t: 'tvPlay', id, title: title || '' });
+  onTheaterNet({ t: 'tv', id, title: title || '', by: 'YOU', at: 0 });
+}
+function theaterStop() { if (net.open) net.send({ t: 'tvStop' }); onTheaterNet({ t: 'tv', id: '', by: 'YOU' }); }
+function onTheaterNet(m) {
+  const id = /^[\w-]{11}$/.test(m.id || '') ? m.id : '', same = id && id === TH.vid.id && Math.abs((performance.now() - TH.vid.t0) - (m.at || 0)) < 4000;
+  if (same) { if (m.title) TH.vid.title = m.title; }
+  else { TH.vid = { id, title: String(m.title || ''), by: String(m.by || ''), t0: performance.now() - Math.max(0, Number(m.at) || 0) }; TH.loadedId = ''; }
+  if (TH.inside && !same) {
+    if (id) Toast.show(2, 'NOW PLAYING', (TH.vid.title || id).slice(0, 60).toUpperCase() + (TH.vid.by && TH.vid.by !== 'YOU' ? ' (PICKED BY ' + TH.vid.by + ')' : ''), false);
+    else Toast.show(2, 'MOVIE THEATER', 'THE VIDEO WAS STOPPED', false);
+  }
+  TH.shownKey = ''; theaterUIRefresh();
+}
+// ---- the real YouTube player, laid over the 3D screen and warped to its four corners (a CSS homography)
+function thAdj(m) { return [m[4] * m[8] - m[5] * m[7], m[2] * m[7] - m[1] * m[8], m[1] * m[5] - m[2] * m[4], m[5] * m[6] - m[3] * m[8], m[0] * m[8] - m[2] * m[6], m[2] * m[3] - m[0] * m[5], m[3] * m[7] - m[4] * m[6], m[1] * m[6] - m[0] * m[7], m[0] * m[4] - m[1] * m[3]]; }
+function thMul(a, b) { const c = []; for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) { let s = 0; for (let k = 0; k < 3; k++) s += a[3 * i + k] * b[3 * k + j]; c[3 * i + j] = s; } return c; }
+function thMulV(m, v) { return [m[0] * v[0] + m[1] * v[1] + m[2] * v[2], m[3] * v[0] + m[4] * v[1] + m[5] * v[2], m[6] * v[0] + m[7] * v[1] + m[8] * v[2]]; }
+function thBasis(p) { const m = [p[0], p[2], p[4], p[1], p[3], p[5], 1, 1, 1], v = thMulV(thAdj(m), [p[6], p[7], 1]); return thMul(m, [v[0], 0, 0, 0, v[1], 0, 0, 0, v[2]]); }
+function thHomography(src, dst) { const t = thMul(thBasis(dst), thAdj(thBasis(src))); for (let i = 0; i < 9; i++) t[i] /= t[8]; return t; }
+const TH_FW = 960, TH_FH = 540;
+function theaterFrameStep() {
+  let menuUp = false; try { menuUp = !!ModMenu.open; } catch { }
+  const want = TH.inside && TH.vid.id && !renderer.xr.isPresenting && playing;
+  if (!want) { if (TH.frame) { TH.frame.remove(); TH.frame = null; TH.loadedId = ''; } return; }
+  if (!TH.frame) {
+    const d = document.createElement('div'); d.id = 'theaterFrame';
+    d.style.cssText = `position:fixed;left:0;top:0;width:${TH_FW}px;height:${TH_FH}px;transform-origin:0 0;z-index:4;background:#000;visibility:hidden`;
+    const f = document.createElement('iframe'); f.allow = 'autoplay; encrypted-media; picture-in-picture; fullscreen'; f.allowFullscreen = true;
+    f.setAttribute('playsinline', ''); f.style.cssText = 'width:100%;height:100%;border:0;display:block'; d.appendChild(f);
+    document.body.appendChild(d); TH.frame = d;
+  }
+  if (TH.loadedId !== TH.vid.id) {
+    TH.loadedId = TH.vid.id; const start = Math.max(0, Math.floor((performance.now() - TH.vid.t0) / 1000));
+    TH.frame.firstChild.src = 'https://www.youtube.com/embed/' + TH.vid.id + '?autoplay=1&playsinline=1&rel=0&modestbranding=1&start=' + start;
+  }
+  // the screen's corners, on the page
+  const r = renderer.domElement.getBoundingClientRect(), pts = [];
+  camera.updateMatrixWorld(); const viewM = camera.matrixWorldInverse;
+  for (const [x, y] of [[-1, 1], [1, 1], [-1, -1], [1, -1]]) {
+    const w = TH.screen.localToWorld(new V3(x * TH.sw / 2, y * TH.sh / 2, 0));
+    if (w.clone().applyMatrix4(viewM).z > -camera.near * 2) { TH.frame.style.visibility = 'hidden'; return; }   // (a corner behind you)
+    const p = w.project(camera); pts.push(r.left + (p.x + 1) / 2 * r.width, r.top + (1 - p.y) / 2 * r.height);
+  }
+  const t = thHomography([0, 0, TH_FW, 0, 0, TH_FH, TH_FW, TH_FH], pts);
+  if (!t.every(Number.isFinite)) { TH.frame.style.visibility = 'hidden'; return; }
+  TH.frame.style.transform = `matrix3d(${t[0]},${t[3]},0,${t[6]},${t[1]},${t[4]},0,${t[7]},0,0,1,0,${t[2]},${t[5]},0,${t[8]})`;
+  TH.frame.style.visibility = menuUp ? 'hidden' : 'visible';
+}
+// ---- the search window (phones, tablets, computers)
+function theaterIdFrom(s) {   // a YouTube link or id -> its 11-letter id
+  s = String(s || '').trim();
+  const m = /(?:youtu\.be\/|[?&]v=|\/shorts\/|\/embed\/|\/live\/)([\w-]{11})/.exec(s); if (m) return m[1];
+  return /^[\w-]{11}$/.test(s) && /[\d_-]|[A-Z].*[a-z]|[a-z].*[A-Z]/.test(s) ? s : '';
+}
+function theaterUI() {
+  if (TH.ui) return TH.ui;
+  const ui = document.createElement('div'); ui.id = 'theaterSearch';
+  ui.style.cssText = 'position:fixed;inset:0;z-index:45;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,.55);';
+  ui.innerHTML = `
+  <div style="width:min(760px,94vw);height:min(640px,88vh);display:flex;flex-direction:column;background:#07080d;border:2px solid #35ff9a;border-radius:12px;box-shadow:0 10px 40px rgba(0,0,0,.7);color:#eafff3;font:14px -apple-system,system-ui,sans-serif;overflow:hidden">
+    <div style="display:flex;align-items:center;gap:10px;padding:12px 14px;border-bottom:1px solid #1f3a2c">
+      <div style="font:700 15px Silkscreen,'Courier New',monospace;letter-spacing:.08em;color:#35ff9a;flex:1">GILLA CINEMA · SEARCH YOUTUBE</div>
+      <button data-x style="background:#1b1f27;color:#fff;border:1px solid #3a4150;border-radius:8px;font-size:18px;width:40px;height:40px;cursor:pointer">✕</button>
+    </div>
+    <form data-f style="display:flex;gap:8px;padding:12px 14px">
+      <input data-q type="search" enterkeyhint="search" autocomplete="off" placeholder="Search YouTube, or paste a YouTube link" style="flex:1;min-width:0;background:#0f121a;color:#fff;border:1px solid #35506a;border-radius:8px;padding:12px;font-size:16px;outline:none;user-select:text;-webkit-user-select:text">
+      <button style="background:#35ff9a;color:#04140b;border:0;border-radius:8px;padding:0 18px;font-weight:800;font-size:15px;cursor:pointer">SEARCH</button>
+    </form>
+    <div data-s style="padding:0 14px 8px;color:#9fb3c8;font-size:13px;min-height:18px"></div>
+    <div data-r style="flex:1;overflow-y:auto;padding:0 10px 10px;-webkit-overflow-scrolling:touch"></div>
+    <div style="display:flex;align-items:center;gap:10px;padding:10px 14px;border-top:1px solid #1f3a2c;background:#0a0c12">
+      <div data-n style="flex:1;color:#c9c2e6;font-size:13px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis"></div>
+      <button data-stop style="background:#3a1220;color:#ffb3c0;border:1px solid #7a2a40;border-radius:8px;padding:9px 14px;font-weight:700;cursor:pointer">STOP VIDEO</button>
+    </div>
+  </div>`;
+  for (const ev of ['keydown', 'keyup', 'keypress', 'touchstart', 'touchmove', 'touchend', 'pointerdown', 'mousedown', 'wheel']) ui.addEventListener(ev, e => e.stopPropagation());
+  ui.addEventListener('click', e => { if (e.target === ui) theaterSearchClose(); });
+  const $q = ui.querySelector('[data-q]'), $s = ui.querySelector('[data-s]'), $r = ui.querySelector('[data-r]');
+  ui.querySelector('[data-x]').onclick = () => theaterSearchClose();
+  ui.querySelector('[data-stop]').onclick = () => { theaterStop(); };
+  ui.querySelector('[data-f]').onsubmit = async e => {
+    e.preventDefault(); const q = $q.value.trim(); if (!q) return;
+    const id = theaterIdFrom(q); if (id) { theaterPlay(id, ''); theaterSearchClose(); return; }
+    const base = String(window.GILLA_SERVER || '').trim().replace(/\/+$/, '');
+    if (!base) { $s.textContent = 'Search needs the game server. You can still paste a YouTube link.'; return; }
+    $s.textContent = 'Searching… (the server may take a few seconds to wake up)'; $r.innerHTML = ''; $q.blur();
+    const mine = (TH.searchNo = (TH.searchNo || 0) + 1);
+    let list = null;
+    try { const res = await fetch(base + '/yt?q=' + encodeURIComponent(q), { signal: AbortSignal.timeout ? AbortSignal.timeout(25000) : undefined }); list = await res.json(); } catch { }
+    if (mine !== TH.searchNo) return;
+    if (!Array.isArray(list)) { $s.textContent = 'Search didn\'t work right now. Try again, or paste a YouTube link.'; return; }
+    if (!list.length) { $s.textContent = 'No videos found. Try other words, or paste a YouTube link.'; return; }
+    $s.textContent = list.length + ' videos: tap one to play it on the big screen (everyone here sees it).';
+    for (const v of list) {
+      const row = document.createElement('button'); row.type = 'button';
+      row.style.cssText = 'display:flex;gap:12px;align-items:center;width:100%;text-align:left;background:#0e1118;color:#fff;border:1px solid #1d2533;border-radius:10px;padding:8px;margin:0 0 8px;cursor:pointer';
+      const img = document.createElement('img'); img.src = v.thumb; img.alt = ''; img.loading = 'lazy'; img.onerror = () => { img.style.visibility = 'hidden'; }; img.style.cssText = 'width:136px;height:76px;object-fit:cover;border-radius:6px;flex:none;background:#111';
+      const info = document.createElement('div'); info.style.cssText = 'min-width:0;flex:1';
+      const t = document.createElement('div'); t.textContent = v.title; t.style.cssText = 'font-weight:700;font-size:14px;line-height:1.3;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden';
+      const sub = document.createElement('div'); sub.textContent = [v.channel, v.len].filter(Boolean).join(' · '); sub.style.cssText = 'color:#9fb3c8;font-size:12px;margin-top:4px';
+      info.append(t, sub); row.append(img, info);
+      row.onclick = () => { theaterPlay(v.id, v.title); theaterSearchClose(); };
+      $r.appendChild(row);
+    }
+  };
+  document.body.appendChild(ui); TH.ui = ui; return ui;
+}
+function theaterUIRefresh() { if (!TH.ui) return; const v = TH.vid; TH.ui.querySelector('[data-n]').textContent = v.id ? 'Now playing: ' + (v.title || v.id) : 'Nothing playing'; }
+function theaterSearchOpen() {
+  if (renderer.xr.isPresenting) { Toast.show(1, 'MOVIE THEATER', 'YOUTUBE CAN\'T PLAY INSIDE A VR HEADSET: USE A PHONE, TABLET OR COMPUTER', true); return; }
+  const ui = theaterUI(); try { document.exitPointerLock?.(); } catch { }
+  theaterUIRefresh(); ui.style.display = 'flex';
+  const q = ui.querySelector('[data-q]'); try { q.focus({ preventScroll: true }); } catch { }
+}
+function theaterSearchClose() { if (TH.ui) { TH.ui.style.display = 'none'; try { TH.ui.querySelector('[data-q]').blur(); } catch { } } }
+function updateTheater(dt) {
+  if (!TH.root) { if (TH.vid.id) { } return; }
+  const head = headWorld(), inside = theaterHere(head);
+  if (inside && !TH.fog && scene.fog) { TH.fog = { c: scene.fog.color.clone(), d: scene.fog.density, b: scene.background && scene.background.clone ? scene.background.clone() : scene.background }; scene.fog.color.setRGB(0.02, 0.015, 0.03); scene.fog.density = 0.004; if (scene.background && scene.background.isColor) scene.background.copy(scene.fog.color); }
+  else if (!inside && TH.fog) { scene.fog.color.copy(TH.fog.c); scene.fog.density = TH.fog.d; scene.background = TH.fog.b; TH.fog = null; }
+  if (inside !== TH.inside) {
+    TH.inside = inside;
+    if (inside && !TH.told) { TH.told = true; Toast.show(2, 'GILLA CINEMA', TH.vid.id ? 'NOW PLAYING: ' + (TH.vid.title || TH.vid.id).slice(0, 50).toUpperCase() : 'TAP A SEARCH PANEL BY THE SCREEN TO PICK A VIDEO', false); }
+    if (!inside) { theaterSearchClose(); TH.told = false; }
+    try { if (ModMenu.open) ModMenu.draw(); } catch { }
+  }
+  if (TH.root.visible = near32(TH.O, 60)) {
+    TH.stars.material.opacity = 0.7 + 0.25 * Math.sin(clock.t * 2.3);
+    TH.beam.material.opacity = TH.vid.id ? 0.05 + 0.02 * Math.sin(clock.t * 7) : 0.02;
+    const key = TH.vid.id + '|' + TH.vid.title + '|' + renderer.xr.isPresenting;
+    if (key !== TH.shownKey) { TH.shownKey = key; drawTheaterScreen(); TH.kiosks.forEach(drawTheaterKiosk); }
+  }
+  theaterFrameStep();
+}
+
 // ===== FLOOR IS LAVA (on MOD MENU WARS' old pod: its PLAY button, and the sign the ape holds). A spiral tower of six levels
 //       round a slippery volcano, floating far off the map, over lava that rises faster and faster. Everyone who presses PLAY
 //       within the countdown (or the round's first 20 s) plays the same round: the server keeps the clock, so the lava and
@@ -9122,14 +9417,14 @@ function updateLava(dt) {
     Toast.show(2, 'YOU MADE IT!', 'YOU BEAT THE LAVA!', false); sfx('audio/Shop_Sparkle.ogg', head, 1); haptic(1, 0.6, 120);
   }
 }
-function lavaSign(P) {   // the sign the ape by the pod holds (where MOD MENU WARS' mod menu was): poke it to play
+function lavaSign(P) {   // the sign the ape by the pod holds (where MOD MENU WARS' mod menu was): poke it to go in
   P.look();
-  P.line(TITLE, 128, 8, 'FLOOR IS LAVA', { scale: 2, colours: [[255, 210, 80, 255], [255, 120, 30, 255]] }, true);
+  P.line(TITLE, 128, 8, 'MOVIE THEATER', { scale: 2, colours: [[255, 214, 90, 255], [255, 160, 40, 255]] }, true);
   Look.rule(P.px, 256, 256, 10, 245, 30);
-  [['6 LEVELS UP A VOLCANO', Look.Soft], ['THE LAVA SPEEDS UP', Look.Soft], ['TOUCH IT AND YOU\'RE OUT', Look.Soft], ['REACH THE GOLD FLAG!', Look.Soft], ['1ST 500  2ND 300  REST 150 BOLTS', [[255, 214, 90, 255], [235, 170, 40, 255]]]]
+  [['A REAL CINEMA', Look.Soft], ['A GIANT SCREEN', Look.Soft], ['WATCH YOUTUBE TOGETHER', Look.Soft], ['SEARCH ANY VIDEO', Look.Soft], ['EVERYONE SEES THE SAME', [[255, 214, 90, 255], [235, 170, 40, 255]]]]
     .forEach(([t, c], i) => P.line(TEXT, 128, 40 + i * 18, t, { scale: 1, colours: c }, true));
   P.fill(28, 150, 200, 64, [20, 120, 40, 255]); P.fill(32, 154, 192, 56, [40, 190, 70, 255]); P.fill(32, 154, 192, 4, [120, 240, 140, 255]);
-  P.line(TITLE, 128, 172, 'PLAY', { scale: 2, colours: [[255, 255, 255, 255], [220, 255, 225, 255]] }, true);
+  P.line(TITLE, 128, 172, 'GO IN', { scale: 2, colours: [[255, 255, 255, 255], [220, 255, 225, 255]] }, true);
   P.line(TEXT, 128, 228, 'POKE THE SIGN OR THE POD', { scale: 1, colours: Look.Dim }, true);
   P.show();
 }
@@ -9137,15 +9432,15 @@ function lavaTitleRuns(T) {   // the pod's 3D title, now FLOOR IS LAVA: drawn to
   const c = document.createElement('canvas'); c.width = T.w; c.height = T.h; const g = c.getContext('2d');
   g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle';
   let size = T.h * 1.2; g.font = `900 ${size}px sans-serif`;
-  while (g.measureText('FLOOR IS LAVA').width > T.w * 0.98 && size > 4) { size -= 1; g.font = `900 ${size}px sans-serif`; }
-  g.fillText('FLOOR IS LAVA', T.w / 2, T.h / 2 + 1);
+  while (g.measureText('MOVIE THEATER').width > T.w * 0.98 && size > 4) { size -= 1; g.font = `900 ${size}px sans-serif`; }
+  g.fillText('MOVIE THEATER', T.w / 2, T.h / 2 + 1);
   const d = g.getImageData(0, 0, T.w, T.h).data, runs = [];
   for (let r = 0; r < T.h; r++) { let c0 = -1; for (let x = 0; x <= T.w; x++) { const on = x < T.w && d[((T.h - 1 - r) * T.w + x) * 4 + 3] > 110; if (on && c0 < 0) c0 = x; if (!on && c0 >= 0) { runs.push([r, c0, x]); c0 = -1; } } }
   return runs;
 }
 
-function traitorPress() { lavaPress(); }   // (the pod's PLAY: FLOOR IS LAVA now, not MOD MENU WARS)
-function updateTraitor(dt) { updateMmw(dt); try { lavaSignPokes(); updateLava(dt); } catch (e) { console.warn('floor is lava', e); } }
+function traitorPress() { theaterPress(); }   // (the pod's PLAY: the MOVIE THEATER now (was FLOOR IS LAVA, before that MOD MENU WARS))
+function updateTraitor(dt) { updateMmw(dt); try { lavaSignPokes(); updateTheater(dt); } catch (e) { console.warn('movie theater', e); } }
 function onTraitor() { }
 function onTraitorDead() { }
 function lavaSignHit(origin, dir) {   // a ray against the sign the ape holds: the distance, or -1
@@ -9160,13 +9455,13 @@ function traitorClick(origin, dir) {   // PC and phones: clicking the ape's sign
   if (!origin || !dir) return false;
   const t = lavaSignHit(origin, dir.clone().normalize()); if (t < 0 || t > 5) return false;
   const wall = raycast(origin, dir.clone().normalize(), t); if (wall && wall.distance < t - 0.05) return false;
-  lavaPress(); return true;
+  theaterPress(); return true;
 }
 function lavaSignPokes() {   // VR: a fingertip on the ape's sign is PLAY (once per touch)
   const S = TR.stand; if (!renderer.xr.isPresenting || !S || !S.knife.visible) { LAVA.signTouch = false; return; }
   const inv = S.knife.matrixWorld.clone().invert(); let hand = -1;
   for (const i of [0, 1]) { const l = tips[i].clone().applyMatrix4(inv); if (Math.abs(l.x) < 0.14 && Math.abs(l.y) < 0.14 && Math.abs(l.z) < 0.05) { hand = i; break; } }
-  if (hand >= 0 && !LAVA.signTouch) { haptic(hand, 0.5, 60); lavaPress(); }
+  if (hand >= 0 && !LAVA.signTouch) { haptic(hand, 0.5, 60); theaterPress(); }
   LAVA.signTouch = hand >= 0;
 }
 
@@ -12923,6 +13218,7 @@ function onNet(m) {
     case 'piece': case 'cut': onPieceNet(m); break;
     case 'owner': case 'ownerTool': case 'smite': case 'freeze': case 'tk': case 'tkPos': case 'cutYou': case 'knife': case 'knives': case 'stabbed': case 'monsterDown': case 'traitor': case 'tDead': case 'kblood': case 'noMods': case 'zapped': case 'ownerDevice': case 'badge': case 'event': case 'mmw': case 'lava': case 'shotYou': case 'gunFire': case 'drops': case 'carry': onV46Net(m); break;
     case 'morph': onMorphNet(m); break;
+    case 'tv': onTheaterNet(m); break;
     case 'kicked': onKicked(m); break;
     case 'smitten': onSmitten(m); break;
     case 'powers': onPowers(m); break;
