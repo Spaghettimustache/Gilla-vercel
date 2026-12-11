@@ -10284,7 +10284,19 @@ function box32(m, center, size, scale = [1, 1, 1], margin = 0) {
 const v3a = a => Array.isArray(a) ? a : [a.x, a.y, a.z];
 function uiBox(u, margin = 0) { const b = u.box; return b ? box32(M4(u.m), b.center, b.size, b.scale, margin) : null; }
 // something you poke (VR: a fingertip goes in; PC and phones: a click)
-function poke32(box, press, cd = 0.4) { const p = { box, press, cd, next: 0, touching: false }; M32.pokes.push(p); return p; }
+function poke32(box, press, cd = 0.4, through = 0.08) { const p = { box, press, cd, through, next: 0, touching: false }; M32.pokes.push(p); return p; }
+// a box round a group's meshes in the world (found once they've loaded), for a script the map gave no BoxCollider
+function groupBox32(name, margin, fallbackAt) {
+  let box = null;
+  const get = () => {
+    if (box) return box;
+    const g = name ? groupOf(name) : null;
+    if (g) { g.updateMatrixWorld(true); const b = new THREE.Box3().setFromObject(g); if (!b.isEmpty()) return (box = b.expandByScalar(margin)); }
+    if (fallbackAt) return (box = new THREE.Box3().setFromCenterAndSize(fallbackAt.clone().add(new V3(0, 1.2, 0)), new V3(0.9, 1.8, 0.9)));
+    return null;
+  };
+  return { has(p) { const b = get(); return !!b && b.containsPoint(p); }, ray(o, d) { const b = get(); if (!b) return -1; const hit = new THREE.Ray(o, d).intersectBox(b, new V3()); return hit ? hit.distanceTo(o) : -1; } };
+}
 function pokesStep() {
   if (!renderer.xr.isPresenting) return;
   for (const p of M32.pokes) {
@@ -10322,7 +10334,10 @@ function freeModsStep() {
 class BuyStand32 {
   constructor(u) {
     this.u = u; this.f = u.f; this.P = screen32(this.f.screen && this.f.screen.r); this.shown = null; this.downUntil = 0;
-    const b = uiBox(u, this.f.reach || 0.05); if (b) poke32(b, h => this.press(h));
+    // its BoxCollider if the map has one; else a box round its screen (or round the stand itself); its own glass and
+    // frame don't stop a click
+    const b = uiBox(u, this.f.reach || 0.05) || groupBox32(this.f.screen && this.f.screen.r, 0.08, posOf(u));
+    poke32(b, h => this.press(h), 0.4, 0.35);
   }
   role() { try { return OWNER.on ? OWNER.role || 'owner' : ''; } catch { return ''; } }
   allowed() { const sku = this.f.sku || '', r = this.role(); return sku.includes('owner') ? r === 'owner' : sku.includes('moderator') ? r === 'owner' || r === 'mod' : true; }
@@ -10871,7 +10886,7 @@ function machinesStep(dt, xr) {
 function m32Click(origin, dir) {   // PC and phones: the machines' buttons, and a pickaxe at the ore
   let best = null, bt = typeof PRESS_RANGE === 'number' ? PRESS_RANGE : 3;
   for (const p of M32.pokes) { const t = p.box.ray(origin, dir); if (t >= 0 && t < bt) { bt = t; best = p; } }
-  if (best) { const w = raycast(origin, dir, bt); if (!w || w.distance > bt - 0.08) { if (clock.t > best.next) { best.next = clock.t + best.cd; best.press(undefined); } return true; } }
+  if (best) { const w = raycast(origin, dir, bt); if (!w || w.distance > bt - (best.through ?? 0.08)) { if (clock.t > best.next) { best.next = clock.t + best.cd; best.press(undefined); } return true; } }
   return oreClick(origin, dir);
 }
 function onM32(m) {

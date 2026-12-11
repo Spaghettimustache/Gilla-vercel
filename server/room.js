@@ -15,8 +15,7 @@ function roomCode(value) {
   return clean || 'PUBLIC';
 }
 const topicFor = code => 'gilla:' + code.toLowerCase();
-// ===== Owner: the first player to join a room is that room's owner. When the owner leaves, the player who has
-//       been in the room the longest takes over.
+// ===== Owner: only the permanent owner (APE724), whoever holds the owner key; in any room, under any name. Nobody else.
 const roomOwners = new Map();   // room code -> owner's player id
 // The permanent owner (APE724): their devices hold a secret key (set once by opening the game with ?owner=KEY); only its
 // SHA-256 is here. Whoever has it is the owner of any room they're in, whatever their name, every time they come back.
@@ -36,8 +35,9 @@ function setOwner(code, p) {   // hand the room to p (the one who had it is told
     queuePublish(old.topic, { t: 'profile', id: old.id, name: old.name, color: old.color, lv: old.lv, cos: old.cos, mon: old.mon, black: !!old.black, ghost666: !!old.ghost666, title: '' }, { except: [old.connId] });
   }
 }
-const isOwner = p => !!p && roomOwners.get(p.room) === p.id;
-function pickOwner(code) {
+const isOwner = p => !!p && !!p.permOwner;   // (the owner key's holder; nobody else is ever owner)
+function pickOwner() { }   // (no first-joiner owners: nobody takes over when the owner goes)
+function pickOwnerOld(code) {
   const current = playersById.get(roomOwners.get(code));
   if (current && current.room === code) return;
   const next = roomPlayers(code).sort((a, b) => (b.permOwner ? 1 : 0) - (a.permOwner ? 1 : 0) || a.joinedAt - b.joinedAt || a.id - b.id)[0];
@@ -183,8 +183,7 @@ function joinPlayer(conn, input, room) {
   if (oldRoom && oldRoom !== code) lavaDrop({ ...p, room: oldRoom });
   if (oldRoom && oldRoom !== code && roomOwners.get(oldRoom) === p.id) { roomOwners.delete(oldRoom); pickOwner(oldRoom); }
   if (oldRoom && oldRoom !== code) p.joinedAt = Date.now();
-  if (!playersById.get(roomOwners.get(code)) || playersById.get(roomOwners.get(code)).room !== code) roomOwners.set(code, p.id);
-  else if (p.permOwner && !playersById.get(roomOwners.get(code)).permOwner) setOwner(code, p);
+  // (owner: only the permanent owner, by their key: see isOwner)
   const tripod = getModeRoom(code).tripod;
   if (tripod.active && !tripod.line.includes(p.id)) { tripod.line.push(p.id); sendToRoom(code, { t: 'tripodLine', line: [...tripod.line] }); }
   if (!old || oldTopic !== topic) conn.subscribe(topic);
@@ -502,8 +501,7 @@ export const room = {
       const rgb = !!(input.m && typeof input.m === 'object' && input.m.rgb);
       if (rgb !== !!p.rgb) {   // (only the room's owner is shown other players' RGB)
         p.rgb = rgb;
-        const owner = playersById.get(roomOwners.get(p.room));
-        if (owner && owner.room === p.room && owner.id !== p.id) owner.conn.send({ t: 'rgb', id: p.id, on: rgb });
+        for (const owner of roomPlayers(p.room)) if (isOwner(owner) && owner.id !== p.id) owner.conn.send({ t: 'rgb', id: p.id, on: rgb });
       }
       return;
     }
