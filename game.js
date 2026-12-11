@@ -4540,7 +4540,7 @@ const ModMenu = {
     Look.rule(P.px, 256, 256, 10, 245, 30);
     if (p.keyboard) drawAnnounceKeys(P);
     else p.items.forEach(([label, key, val], i) => {
-      const action = key === 'teleportPlayer' || key === 'giveBolts' || key === 'lavaLeave' || key === 'theaterLeave' || key === 'theaterSearch' || key === 'teleportExperiment' || key === 'bringAll' || key === 'tripodToggle', mark = key === 'giveBolts' ? 'GIVE' : key === 'mfHuggyWuggy' ? (MORPH.mine === 'HuggyWuggy' ? 'ON / ONLY OWNER' : 'ONLY OWNER') : key === 'tripodToggle' ? (TRIPOD.active ? 'ON' : 'GO') : action ? 'GO' : key === 'teleportNone' ? '—' : (val !== undefined ? (MOD[key] === val ? 'ON' : 'OFF') : (ghostMenuOn(key) ? 'ON' : 'OFF'));
+      const action = key === 'teleportPlayer' || key === 'giveBolts' || key === 'lavaLeave' || key === 'unbanAll' || key === 'theaterLeave' || key === 'theaterSearch' || key === 'teleportExperiment' || key === 'bringAll' || key === 'tripodToggle', mark = key === 'giveBolts' ? 'GIVE' : key === 'mfHuggyWuggy' ? (MORPH.mine === 'HuggyWuggy' ? 'ON / ONLY OWNER' : 'ONLY OWNER') : key === 'tripodToggle' ? (TRIPOD.active ? 'ON' : 'GO') : action ? 'GO' : key === 'teleportNone' ? '—' : (val !== undefined ? (MOD[key] === val ? 'ON' : 'OFF') : (ghostMenuOn(key) ? 'ON' : 'OFF'));
       const on = key === 'teleportPlayer' && remotes.has(val), y = 38 + i * 26;
       P.fill(10, y, 236, 22, on ? Look.PickedBand : (i & 1 ? Look.Band : Look.OtherBand));
       P.line(TEXT, 18, y + 8, label, { scale: 1, bold: on, colours: on ? Look.White : Look.Soft });
@@ -4563,6 +4563,7 @@ const ModMenu = {
     if (key === 'teleportPlayer') { teleportToPlayer(val); return; }
     else if (key === 'lavaLeave') { lavaLeave(); return; }
     else if (key === 'theaterLeave') { theaterLeave(); return; }
+    else if (key === 'unbanAll') { if (net.open) net.send({ t: 'unbanAll' }); else Toast.show(1, 'UNBAN EVERYONE', 'OFFLINE: NOT ON THE SERVER', true); return; }
     else if (key === 'theaterSearch') { theaterSearchOpen(); return; }
     else if (key === 'giveBolts') {   // the owner gives that player 1000 bolts (the Bolt Shop's money, for items)
       const self = val === 'me', r = self ? { name: 'YOURSELF' } : remotes.get(val);
@@ -7915,7 +7916,7 @@ function monkeyCarry(xr) {   // on a PC or a phone your hand would drag it along
 //       else goes through the server, which checks it's really the owner (or a knife's holder) first.
 const KNIFE = { inHand: -1, owner: false, traitor: false, map: [], myObj: null, seed: 0, round: -1, map_: -1, cutAt: new Map(), hitAt: new Map() };
 const OWNER = { on: false, tool: null, prev: {}, beam: null, tk: null, tkSent: 0, freezeT: 0, swingAt: 0, objs: {} };
-const OWNER_ITEMS = [['Ban Hammer', 'banHammer'], ['Kick Hammer', 'kickHammer'], ['Death Hammer', 'deathHammer'], ['Punch Players', 'opPunch'], ['Knife', 'knife'], ['Become Stabber', 'stabber'], ['Pistol', 'pistol'], ['Shotgun', 'shotgun'], ['Freeze Ray', 'freezeRay'], ['Telekinesis', 'telekinesis'], ['Disable Mod Menu', 'noModsGun'], ['Third Person', 'thirdPerson'], ['Royal Cape', 'royalCape']];
+const OWNER_ITEMS = [['Ban Hammer', 'banHammer'], ['Kick Hammer', 'kickHammer'], ['Death Hammer', 'deathHammer'], ['Punch Players', 'opPunch'], ['Knife', 'knife'], ['Become Stabber', 'stabber'], ['Pistol', 'pistol'], ['Shotgun', 'shotgun'], ['Freeze Ray', 'freezeRay'], ['Telekinesis', 'telekinesis'], ['Disable Mod Menu', 'noModsGun'], ['Third Person', 'thirdPerson'], ['Royal Cape', 'royalCape'], ['Unban Everyone', 'unbanAll']];
 const MOD_ITEMS = [['Ban Hammer (1 Day)', 'banHammer'], ['Kick Hammer', 'kickHammer'], ['Knife', 'knife'], ['Freeze Ray', 'freezeRay'], ['Disable Mod Menu', 'noModsGun']];   // a moderator's page
 const MODELER_ITEMS = [['Kick Hammer', 'kickHammer'], ['Knife', 'knife'], ['Freeze Ray', 'freezeRay']];   // a modeler's page
 function roleItems() { return OWNER.role === 'mod' ? MOD_ITEMS : OWNER.role === 'modeler' ? MODELER_ITEMS : OWNER_ITEMS; }
@@ -13269,6 +13270,7 @@ function onNet(m) {
     case 'owner': case 'ownerTool': case 'smite': case 'freeze': case 'tk': case 'tkPos': case 'cutYou': case 'knife': case 'knives': case 'stabbed': case 'monsterDown': case 'traitor': case 'tDead': case 'kblood': case 'noMods': case 'zapped': case 'ownerDevice': case 'badge': case 'event': case 'mmw': case 'lava': case 'shotYou': case 'gunFire': case 'drops': case 'carry': onV46Net(m); break;
     case 'morph': onMorphNet(m); break;
     case 'tv': onTheaterNet(m); break;
+    case 'unbanned': Toast.show(1, 'UNBANNED EVERYONE', m.n ? m.n + ' BAN' + (m.n === 1 ? '' : 'S') + ' LIFTED' : 'NOBODY WAS BANNED', false); break;
     case 'kicked': onKicked(m); break;
     case 'smitten': onSmitten(m); break;
     case 'powers': onPowers(m); break;

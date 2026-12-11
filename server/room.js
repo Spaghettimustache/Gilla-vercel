@@ -490,6 +490,12 @@ export const room = {
       lavaTell(p.room);
       return;
     }
+    if (input.t === 'unbanAll') {   // the owner lifts every ban (devices and Wi-Fi)
+      if (!isOwner(p)) return;
+      const n = bannedDevices.size + bannedIps.size; bannedDevices.clear(); bannedIps.clear();
+      conn.send({ t: 'unbanned', n });
+      return;
+    }
     if (input.t === 'announce') {   // the owner's announcement: everyone in the room (the owner too) gets the banner
       const text = clampText(input.text, 80, realtimeRoom).toUpperCase();
       if (!isOwner(p) || !text || now - (p.announceAt || 0) < 2500) return;
