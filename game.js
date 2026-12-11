@@ -827,14 +827,35 @@ addEventListener('keydown', e => {
 });
 addEventListener('keyup', e => keys.delete(e.code));
 addEventListener('blur', () => keys.clear());
-function lockPointer() { }   // the cursor stays free: a click presses what's under it
+// PC mouse-look: click the game once and the cursor hides; then just moving the mouse turns you, and a click presses
+// what's under the dot in the middle of the screen. Esc gives the cursor back (and while it's back, dragging still looks).
+const locked = () => document.pointerLockElement === renderer.domElement;
+function lockPointer(entering = false) {
+  if (MODE !== 'pc' || (!playing && !entering) || renderer.xr.isPresenting || locked()) return;
+  try { const p = renderer.domElement.requestPointerLock({ unadjustedMovement: true }); if (p && p.catch) p.catch(() => { try { renderer.domElement.requestPointerLock(); } catch { } }); } catch { try { renderer.domElement.requestPointerLock(); } catch { } }
+}
+const crosshair = document.createElement('div');
+crosshair.style.cssText = 'position:fixed;left:50%;top:50%;width:6px;height:6px;margin:-3px 0 0 -3px;border-radius:50%;background:#fff;box-shadow:0 0 0 1.5px rgba(0,0,0,.65);z-index:7;pointer-events:none;display:none';
+document.body.appendChild(crosshair);
+let lockHinted = false;
+document.addEventListener('pointerlockchange', () => {
+  const on = locked(); crosshair.style.display = on ? 'block' : 'none'; drag.on = false;
+  if (on && !lockHinted) { lockHinted = true; try { Toast.show(2, 'MOUSE LOOK', 'MOVE THE MOUSE TO LOOK, CLICK TO PRESS, ESC FOR THE CURSOR', false); } catch { } }
+});
 const drag = { on: false, x: 0, y: 0, moved: 0 };
 renderer.domElement.addEventListener('mousedown', e => {
   if (!playing || renderer.xr.isPresenting || MODE !== 'pc') return;
+  if (locked()) { if (e.button === 0) pressAt(innerWidth / 2, innerHeight / 2); return; }   // (the dot in the middle)
   drag.on = true; drag.x = e.clientX; drag.y = e.clientY; drag.moved = 0;
 });
 addEventListener('mousemove', e => {
-  if (!drag.on || MODE !== 'pc' || !playing) return;
+  if (MODE !== 'pc' || !playing || renderer.xr.isPresenting) return;
+  if (locked()) {
+    if (STICKS.on && (STICKS.held[0] || STICKS.held[1])) return;   // (Q / E held: the mouse moves a hand instead)
+    const dx = e.movementX || 0, dy = e.movementY || 0; if (Math.abs(dx) > 300 || Math.abs(dy) > 300) return;   // (a browser's odd jump)
+    yaw -= dx * 0.0025; pitch = THREE.MathUtils.clamp(pitch - dy * 0.0025, -1.48, 1.48); return;
+  }
+  if (!drag.on) return;
   const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
   drag.x = e.clientX; drag.y = e.clientY; drag.moved += Math.abs(dx) + Math.abs(dy);
   yaw -= dx * 0.005; pitch = THREE.MathUtils.clamp(pitch - dy * 0.005, -1.48, 1.48);
@@ -842,7 +863,8 @@ addEventListener('mousemove', e => {
 addEventListener('mouseup', e => {
   if (!drag.on) return;
   drag.on = false;
-  if (e.button === 0 && drag.moved < 6 && playing && MODE === 'pc' && !renderer.xr.isPresenting) pressAt(e.clientX, e.clientY);
+  if (e.button !== 0 || !playing || MODE !== 'pc' || renderer.xr.isPresenting) return;
+  if (drag.moved < 6) { lockPointer(); pressAt(e.clientX, e.clientY); }   // (a click: press it, and take the mouse for looking)
 });
 renderer.domElement.addEventListener('contextmenu', e => e.preventDefault());
 function pressAt(x, y) {   // the ray under a click or tap presses the first key, button, orb or item it meets
@@ -13274,7 +13296,7 @@ function addChatMessage(id, name, text) {
   line.textContent = (id === myId ? 'YOU' : String(name || 'GILLA').slice(0, 24)) + ': ' + NAMES.cleanChat(String(text || '').slice(0, 180));
   log.append(line); while (log.children.length > 35) log.firstElementChild.remove(); log.scrollTop = log.scrollHeight;
 }
-function openChat() { $('chatPanel').hidden = false; $('chatToggle').setAttribute('aria-expanded', 'true'); $('chatInput').focus(); }
+function openChat() { try { document.exitPointerLock?.(); } catch { } $('chatPanel').hidden = false; $('chatToggle').setAttribute('aria-expanded', 'true'); $('chatInput').focus(); }
 function toggleChat() { const panel = $('chatPanel'), show = panel.hidden; panel.hidden = !show; $('chatToggle').setAttribute('aria-expanded', String(show)); if (show) $('chatInput').focus(); }
 function exactNull09Phrase(text) { return String(text || '').trim().toLowerCase().replace(/\s+/g, ' ') === 'null09, you my lord'; }
 function setupChat() {
@@ -13748,7 +13770,7 @@ async function enterGame() {
   audio.resume();
   let session = null;
   if (MODE === 'vr') { if (hasVR) session = navigator.xr.requestSession('immersive-vr', { optionalFeatures: ['local-floor', 'bounded-floor'] }); }   // inside the click
-  else if (MODE === 'pc') lockPointer();
+  else if (MODE === 'pc') lockPointer(true);
   else {
     try { document.documentElement.requestFullscreen?.({ navigationUI: 'hide' })?.catch?.(() => { }); } catch { }
     try { screen.orientation?.lock?.('landscape')?.catch?.(() => { }); } catch { }
