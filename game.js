@@ -10320,7 +10320,7 @@ function pokesStep() {
 function screen32(r, w = 256, h = 128) { const P = new Pix(w, h); if (r) paintGroup(r, P.mat); return P; }
 function drawCard(P, title, lines, accent) {
   const w = P.w, h = P.h; P.look();
-  const tw = TITLE.measure(title, 2), sc = tw <= w - 20 ? 2 : 1;
+  const tw = TITLE ? TITLE.measure(title, 2) : PixelFont.measure(title, 2), sc = tw <= w - 20 ? 2 : 1;
   P.line(TITLE, idiv(w, 2), 10, title, { scale: sc, colours: accent || Look.White }, true);
   Look.rule(P.px, w, h, 10, w - 11, 34);
   lines.forEach((l, i) => { if (l) P.line(TEXT, idiv(w, 2), 44 + i * 16, l[0], { scale: 1, colours: l[1] || Look.Soft }, true); });
@@ -10944,6 +10944,34 @@ class Stash32 {
     this.tray = this.f.tray ? pt32(this.f.tray) : posOf(u); this.at = this.f.screen ? pt32(this.f.screen) : posOf(u);
     this.flash = ''; this.flashUntil = 0; this.queue = 0; this.nextOut = 0;
     screenPoke(this.f.screen, h => this.press(h)) || poke32(groupBox32(null, 0.08, posOf(u)), h => this.press(h), 0.5, 0.35);   // (no screen in the map: the machine itself)
+    this.newScreen();
+  }
+  // its new screen: a big glowing panel of its own, floating over the machine and turned to face you (the map's old
+  // screen can't be counted on to be repainted), and you can tap it
+  newScreen() {
+    const W = 0.9, H = 0.675;
+    this.N = new Pix(256, 192, { mips: false });
+    const g = new THREE.Group(), glow = new THREE.Mesh(new THREE.PlaneGeometry(W + 0.08, H + 0.08), new THREE.MeshBasicMaterial({ color: 0x35ff9a, transparent: true, opacity: 0.55, depthWrite: false, side: THREE.DoubleSide }));
+    const face = new THREE.Mesh(new THREE.PlaneGeometry(W, H), this.N.mat); face.position.z = 0.004; this.N.mat.side = THREE.DoubleSide;
+    glow.renderOrder = 1; face.renderOrder = 2; g.add(glow, face);
+    this.home = (this.f.screen ? this.at.clone() : posOf(this.u).clone().add(new V3(0, 1.2, 0))).add(new V3(0, 0.75, 0));
+    g.position.copy(this.home); scene.add(g); this.panel = g; this.glow = glow;
+    const inv = new THREE.Matrix4(), lb = new THREE.Box3(new V3(-W / 2 - 0.05, -H / 2 - 0.05, -0.15), new V3(W / 2 + 0.05, H / 2 + 0.05, 0.15));
+    const loc = () => { g.updateMatrixWorld(true); return inv.copy(g.matrixWorld).invert(); };
+    poke32({
+      has: q => lb.containsPoint(q.clone().applyMatrix4(loc())),
+      ray: (o, d) => { const r = new THREE.Ray(o.clone(), d.clone()).applyMatrix4(loc()), hit = r.intersectBox(lb, new V3()); return hit ? hit.distanceTo(r.origin) : -1; },
+    }, h => this.press(h), 0.5, 0.35);
+  }
+  drawNew(awake, flash) {
+    const n = STASH32.list.length, name = m => { const c = BOLT_CATALOG.find(c => c.model === m); return c ? c.label : String(m).replace(/^Gilla_Item_/, '').replace(/([a-z])([A-Z])/g, '$1 $2').toUpperCase(); };
+    const lines = [[n + ' / ' + STASH32.most + ' STORED', Look.White]];
+    if (flash) lines.push([flash, flash === 'FULL' || flash === 'EMPTY' ? RED32 : GREEN32]); else lines.push(null);
+    if (!n) lines.push(['EMPTY', Look.Dim], ['BUY ITEMS AT THE BOLT SHOP', Look.Soft], ['AND DROP THEM IN THE TOP', Look.Soft]);
+    else { STASH32.list.slice(-3).reverse().forEach((m, i) => lines.push([(i ? '' : 'NEXT OUT: ') + name(m), i ? Look.Soft : GREEN32])); if (n > 3) lines.push(['+' + (n - 3) + ' MORE', Look.Dim]); }
+    while (lines.length < 6) lines.push(null);
+    lines.push([!awake ? 'COME CLOSER' : renderer.xr.isPresenting ? 'TOUCH HERE TO TAKE ONE OUT' : 'TAP HERE: PUT IN / TAKE OUT', awake ? GREEN32 : Look.Dim]);
+    drawCard(this.N, 'STASH', lines, GREEN32);
   }
   press(hand) {
     const h = hand ?? Toast.nearerHand(this.at);
@@ -10976,8 +11004,17 @@ class Stash32 {
       const it = new Item(model, this.tray.clone().add(new V3(0, 0.12, 0)), new Q().setFromEuler(new THREE.Euler(0, Math.random() * 6, 0)));
       it.lasts = 0; uiSfx(this.f.ejectSound, this.tray); this.say('HERE YOU GO');
     } else if (!STASH32.list.length) this.queue = 0;
-    const flash = clock.t < this.flashUntil ? this.flash : '', key = awake + '|' + STASH32.list.length + '|' + flash;
+    if (this.panel) {   // the new screen: turn to face you, bob a little, glow
+      const show = near32(this.home, 40); this.panel.visible = show;
+      if (show) {
+        const h = headWorld(); this.panel.position.copy(this.home).add(new V3(0, Math.sin(clock.t * 1.6) * 0.03, 0));
+        this.panel.rotation.set(0, Math.atan2(h.x - this.panel.position.x, h.z - this.panel.position.z), 0);
+        this.glow.material.opacity = 0.4 + 0.2 * Math.sin(clock.t * 3);
+      }
+    }
+    const flash = clock.t < this.flashUntil ? this.flash : '', key = awake + '|' + STASH32.list.join(',') + '|' + flash;
     if (key === this.shown) return; this.shown = key;
+    if (this.N) this.drawNew(awake, flash);
     if (!awake) { drawCard(this.P, 'STASH', [null, ['COME CLOSER', Look.Dim]]); return; }
     drawCard(this.P, 'STASH', [[STASH32.list.length + ' / ' + STASH32.most + ' STORED', Look.White],
       [flash || 'DROP THINGS IN THE TOP', flash ? (flash === 'FULL' || flash === 'EMPTY' ? RED32 : GREEN32) : Look.Soft],
