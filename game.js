@@ -3813,6 +3813,17 @@ const BOLT_CATALOG = [
     icon: ['L.L.L..L.L.L..', 'LML.M..M.LML..', 'M..........M..', 'M...DDDD...M..', 'D...DLLD...D..', 'MM..DDDD..MM..', '.MMMMMMMMMM...', '..DDDDDDDD....'] },
   { name: 'Egg', model: 'Gilla_Item_Egg', label: 'EGG', price: 5, line1: 'THROW IT AT SOMEONE', line2: 'IT BREAKS, THEY WEAR IT', light: [250, 244, 232, 255], mid: [226, 212, 190, 255], dark: [170, 150, 126, 255],
     icon: ['.....LL.......', '....LLLL......', '...LLLLLL.....', '..LLLLLMMM....', '..LLLLMMMM....', '..LLMMMMMD....', '...MMMMMD.....', '....DDDD......'] },
+  // (more for sale: the cave's pickaxes, and the water balloon; anyone can buy them)
+  { name: 'Pickaxe', model: 'Gilla_Item_Pickaxe', label: 'PICKAXE', price: 40, line1: 'MINE ORE IN THE CAVE', line2: 'SWING IT AT THE VEINS', light: [220, 225, 230, 255], mid: [150, 155, 162, 255], dark: [80, 82, 88, 255],
+    icon: ['..LLLLLLLLL...', '.LMMMMMMMMML..', 'LMD...FF..DML.', 'LD....FF...DL.', '......FF......', '......FF......', '......FF......', '......FF......'] },
+  { name: 'WoodPickaxe', model: 'Gilla_Item_WoodPickaxe', label: 'WOOD PICK', price: 25, line1: 'A STARTER PICKAXE', line2: 'MINES SLOWLY', light: [225, 175, 115, 255], mid: [170, 115, 60, 255], dark: [100, 62, 30, 255],
+    icon: ['..LLLLLLLLL...', '.LMMMMMMMMML..', 'LMD...FF..DML.', 'LD....FF...DL.', '......FF......', '......FF......', '......FF......', '......FF......'] },
+  { name: 'MetalPickaxe', model: 'Gilla_Item_MetalPickaxe', label: 'METAL PICK', price: 60, line1: 'MINES TWICE AS FAST', line2: 'GOOD FOR GOLD ORE', light: [235, 240, 250, 255], mid: [170, 185, 205, 255], dark: [90, 100, 120, 255],
+    icon: ['..LLLLLLLLL...', '.LMMMMMMMMML..', 'LMD...FF..DML.', 'LD....FF...DL.', '......FF......', '......FF......', '......FF......', '......FF......'] },
+  { name: 'ObsidianPickaxe', model: 'Gilla_Item_ObsidianPickaxe', label: 'OBSIDIAN PICK', price: 120, line1: 'THE STRONGEST PICKAXE', line2: 'MINES THE FASTEST', light: [170, 120, 230, 255], mid: [95, 55, 150, 255], dark: [40, 20, 70, 255],
+    icon: ['..LLLLLLLLL...', '.LMMMMMMMMML..', 'LMD...FF..DML.', 'LD....FF...DL.', '......FF......', '......FF......', '......FF......', '......FF......'] },
+  { name: 'WaterBalloon', model: 'Gilla_Item_WaterBalloon', label: 'WATER BALLOON', price: 10, line1: 'THROW IT AT SOMEONE', line2: 'SPLASH! THEY GET WET', light: [150, 215, 255, 255], mid: [60, 150, 240, 255], dark: [25, 80, 170, 255],
+    icon: ['....LLLL......', '...LLMMMM.....', '..LLMMMMMM....', '..LMMMMMMD....', '..MMMMMMDD....', '...MMMMDD.....', '....DDDD......', '.....SS.......'] },
 ];
 const BS = { Black: [2, 6, 4, 255], Scan: [4, 12, 8, 255], Line: [40, 70, 52, 255], Mint: [80, 230, 170, 255], White: [235, 245, 240, 255],
   GreenText: [[170, 255, 190, 255], [60, 235, 110, 255]], DimText: [[40, 150, 80, 255], [20, 110, 55, 255]], WhiteText: [[250, 255, 252, 255], [190, 210, 200, 255]],
