@@ -8925,71 +8925,157 @@ function drawTheaterKiosk(k) {
 function buildTheater() {
   if (TH.root || !META || !META.spawn) return TH.root;
   const O = TH.O = theaterOrigin(), root = TH.root = new THREE.Group(); root.position.copy(O); scene.add(root);
-  const carpet = lavaCanvasTex(256, 256, (g, w, h) => {
-    g.fillStyle = '#1a1030'; g.fillRect(0, 0, w, h);
-    const cols = ['#e04a6a', '#4ad0ff', '#ffcf4a', '#7a5aff'];
-    for (let i = 0; i < 60; i++) { g.fillStyle = cols[i % 4]; g.save(); g.translate(Math.random() * w, Math.random() * h); g.rotate(Math.random() * 6); g.fillRect(-7, -2, 14, 4); g.restore(); }
-    for (let i = 0; i < 40; i++) { g.strokeStyle = cols[(i + 1) % 4]; g.lineWidth = 2; g.beginPath(); g.arc(Math.random() * w, Math.random() * h, 4 + Math.random() * 5, 0, 7); g.stroke(); }
-  }, true);
-  const wallT = lavaCanvasTex(256, 256, (g, w, h) => {
-    g.fillStyle = '#3a0f1c'; g.fillRect(0, 0, w, h);
-    for (let x = 0; x < w; x += 64) { const gr = g.createLinearGradient(x, 0, x + 64, 0); gr.addColorStop(0, '#2a0913'); gr.addColorStop(0.5, '#561a2b'); gr.addColorStop(1, '#2a0913'); g.fillStyle = gr; g.fillRect(x + 3, 0, 58, h); }
-  }, true);
-  const velvet = lavaCanvasTex(256, 64, (g, w, h) => { for (let x = 0; x < w; x++) { const k = 0.5 + 0.5 * Math.sin(x / w * Math.PI * 12); g.fillStyle = `rgb(${110 + k * 100 | 0},${8 + k * 14 | 0},${20 + k * 18 | 0})`; g.fillRect(x, 0, 1, h); } }, true);
-  const seatT = lavaCanvasTex(64, 64, (g, w, h) => { g.fillStyle = '#9a1226'; g.fillRect(0, 0, w, h); g.fillStyle = 'rgba(255,255,255,0.06)'; for (let y = 0; y < h; y += 8) g.fillRect(0, y, w, 3); }, true);
+  const tex = (w, h, draw) => lavaCanvasTex(w, h, draw, true);
+  const carpet = tex(256, 256, (g, w, h) => {   // classic cinema carpet: deep purple with gold and red motifs
+    g.fillStyle = '#170c2c'; g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 2200; i++) { g.fillStyle = `rgba(${Math.random() < 0.5 ? '255,255,255' : '0,0,0'},${Math.random() * 0.06})`; g.fillRect(Math.random() * w, Math.random() * h, 2, 2); }
+    for (let y = 0; y < h; y += 64) for (let x = 0; x < w; x += 64) {
+      const cx = x + 32 + ((y / 64) % 2 ? 32 : 0) - (((y / 64) % 2 && x + 64 >= w) ? w : 0), cy = y + 32;
+      for (const [ox, oy] of [[0, 0], [w, 0], [-w, 0]]) {
+        const X = cx + ox, Y = cy + oy;
+        g.strokeStyle = '#d6a64a'; g.lineWidth = 3; g.beginPath(); g.moveTo(X, Y - 16); g.lineTo(X + 16, Y); g.lineTo(X, Y + 16); g.lineTo(X - 16, Y); g.closePath(); g.stroke();
+        g.fillStyle = '#c0283c'; g.beginPath(); g.arc(X, Y, 6, 0, 7); g.fill();
+        g.fillStyle = '#2fb7c9'; for (const [a, b] of [[-24, 0], [24, 0], [0, -24], [0, 24]]) { g.beginPath(); g.arc(X + a, Y + b, 3, 0, 7); g.fill(); }
+      }
+    }
+  });
+  const velvet = tex(64, 256, (g, w, h) => {   // one fold of velvet: light down the middle, dark in the creases
+    for (let x = 0; x < w; x++) { const k = Math.pow(Math.sin(x / w * Math.PI), 1.6); g.fillStyle = `rgb(${70 + k * 140 | 0},${6 + k * 16 | 0},${16 + k * 22 | 0})`; g.fillRect(x, 0, 1, h); }
+    const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, 'rgba(0,0,0,0.45)'); gr.addColorStop(0.2, 'rgba(0,0,0,0)'); gr.addColorStop(0.85, 'rgba(0,0,0,0)'); gr.addColorStop(1, 'rgba(0,0,0,0.35)'); g.fillStyle = gr; g.fillRect(0, 0, w, h);
+  });
+  const tufted = tex(256, 256, (g, w, h) => {   // the walls' padded panels: diamond tufting
+    g.fillStyle = '#4a1222'; g.fillRect(0, 0, w, h);
+    for (let y = -64; y < h + 64; y += 64) for (let x = -64; x < w + 64; x += 64) {
+      const gr = g.createRadialGradient(x + 32, y + 32, 4, x + 32, y + 32, 40); gr.addColorStop(0, '#7a2238'); gr.addColorStop(1, '#3a0d1a'); g.fillStyle = gr;
+      g.beginPath(); g.moveTo(x + 32, y); g.lineTo(x + 64, y + 32); g.lineTo(x + 32, y + 64); g.lineTo(x, y + 32); g.closePath(); g.fill();
+    }
+    g.fillStyle = '#d6a64a'; for (let y = 0; y <= h; y += 64) for (let x = 0; x <= w; x += 64) { g.beginPath(); g.arc(x % w, y % h, 3, 0, 7); g.fill(); g.beginPath(); g.arc((x + 32) % w, (y + 32) % h, 3, 0, 7); g.fill(); }
+  });
+  const wood = tex(256, 64, (g, w, h) => { g.fillStyle = '#3a2216'; g.fillRect(0, 0, w, h); for (let i = 0; i < 40; i++) { g.strokeStyle = `rgba(${Math.random() < 0.5 ? '90,55,30' : '25,14,8'},0.6)`; g.lineWidth = 1 + Math.random() * 2; const y = Math.random() * h; g.beginPath(); g.moveTo(0, y); g.bezierCurveTo(w * 0.3, y + 6 * Math.random() - 3, w * 0.7, y + 6 * Math.random() - 3, w, y); g.stroke(); } });
+  const seatT = tex(64, 64, (g, w, h) => { g.fillStyle = '#a3132b'; g.fillRect(0, 0, w, h); for (let i = 0; i < 500; i++) { g.fillStyle = `rgba(${Math.random() < 0.5 ? '255,120,140' : '40,0,8'},0.12)`; g.fillRect(Math.random() * w, Math.random() * h, 1, 1); } });
+  const radial = (inner, outer) => tex(128, 128, (g, w, h) => { const gr = g.createRadialGradient(64, 64, 0, 64, 64, 64); gr.addColorStop(0, inner); gr.addColorStop(1, outer); g.fillStyle = gr; g.fillRect(0, 0, w, h); });
   const mat = (map, rx, ry, extra = {}) => { const t = map.clone(); t.needsUpdate = true; t.repeat.set(rx, ry); return new THREE.MeshMatcapMaterial({ matcap, map: t, ...extra }); };
   const plain = c => new THREE.MeshMatcapMaterial({ matcap, color: c }), glow = c => new THREE.MeshBasicMaterial({ color: c, fog: false });
+  const add = (c) => new THREE.MeshBasicMaterial({ map: c, color: 0xffffff, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, side: THREE.DoubleSide });
+  const GOLD = plain(0xd8a640), DARK = plain(0x15121a), BLACK = plain(0x050505);
   const coll = [];
   const box = (w, h, d, x, y, z, m, collide = true) => { const g = new THREE.BoxGeometry(w, h, d); g.translate(x, y, z); root.add(new THREE.Mesh(g, m)); if (collide) coll.push(g.clone().translate(O.x, O.y, O.z)); return g; };
+  const rbox = (w, h, d, r) => {   // a box with rounded edges (seats, pedestals)
+    const s = new THREE.Shape(), x = -w / 2, y = -h / 2; r = Math.min(r, w / 2 - 0.001, h / 2 - 0.001);
+    s.moveTo(x + r, y); s.lineTo(x + w - r, y); s.quadraticCurveTo(x + w, y, x + w, y + r); s.lineTo(x + w, y + h - r); s.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+    s.lineTo(x + r, y + h); s.quadraticCurveTo(x, y + h, x, y + h - r); s.lineTo(x, y + r); s.quadraticCurveTo(x, y, x + r, y);
+    const b = Math.min(0.025, d / 3), g = new THREE.ExtrudeGeometry(s, { depth: Math.max(0.001, d - 2 * b), bevelEnabled: true, bevelThickness: b, bevelSize: b * 0.8, bevelSegments: 1, curveSegments: 2 });
+    g.translate(0, 0, -(d - 2 * b) / 2); return g;
+  };
+  const folds = (w, h, n, amp, scallop = 0) => {   // draped fabric: n folds across, optionally scalloped at the bottom
+    const g = new THREE.PlaneGeometry(w, h, n * 8, 1), p = g.attributes.position;
+    for (let i = 0; i < p.count; i++) { const u = p.getX(i) / w + 0.5; p.setZ(i, Math.sin(u * n * Math.PI * 2) * amp); if (scallop && p.getY(i) < 0) p.setY(i, p.getY(i) + scallop * (1 - Math.abs(Math.sin(u * n * Math.PI)))); }
+    g.computeVertexNormals(); return g;
+  };
   // the room: 19 m wide, 26 m long, 9 m high; the screen at the front (-z), you look at it from the seats (+z)
-  box(19.2, 0.4, 26, 0, -0.2, -1, mat(carpet, 6, 8));
-  box(0.4, 9.4, 26, -9.5, 4.5, -1, mat(wallT, 6, 2)); box(0.4, 9.4, 26, 9.5, 4.5, -1, mat(wallT, 6, 2));
-  box(19.2, 9.4, 0.4, 0, 4.5, -13.8, plain(0x14060c)); box(19.2, 9.4, 0.4, 0, 4.5, 11.8, mat(wallT, 5, 2));
-  box(19.2, 0.4, 26, 0, 9.2, -1, plain(0x0b0710));
-  box(18.6, 0.6, 2.6, 0, 0.3, -12.3, plain(0x2a1810));   // the stage
-  // stadium seating: 8 rows, each 0.3 m higher; an aisle up the middle
-  const seats = [], backs = [], arms = [], ROWS = 8, RZ = k => -5 + k * 1.6, RY = k => 0.3 * k;
-  for (let k = 1; k < ROWS; k++) { const z0 = RZ(k); box(18.6, RY(k), 11.6 - z0, 0, RY(k) / 2, (z0 + 11.6) / 2, mat(carpet, 5, 3)); }
-  for (let k = 0; k < ROWS; k++) {
-    const y = RY(k), z = RZ(k) + 0.75;
-    for (let x = -8.0; x <= 8.01; x += 0.8) {
-      if (Math.abs(x) < 1.1) continue;
-      seats.push(new THREE.BoxGeometry(0.62, 0.14, 0.55).translate(x, y + 0.45, z));
-      backs.push(new THREE.BoxGeometry(0.62, 0.8, 0.12).translate(x, y + 0.82, z + 0.36).rotateX(0));
-      arms.push(new THREE.BoxGeometry(0.07, 0.36, 0.5).translate(x - 0.35, y + 0.56, z + 0.05));
-      arms.push(new THREE.BoxGeometry(0.62, 0.3, 0.05).translate(x, y + 0.2, z - 0.2));   // (the seat's front)
+  box(19.2, 0.4, 26, 0, -0.2, -1, mat(carpet, 7, 9));
+  box(0.4, 9.4, 26, -9.5, 4.5, -1, DARK); box(0.4, 9.4, 26, 9.5, 4.5, -1, DARK);
+  box(19.2, 9.4, 0.4, 0, 4.5, -13.8, plain(0x0c0408)); box(19.2, 9.4, 0.4, 0, 4.5, 11.8, DARK);
+  box(19.2, 0.4, 26, 0, 9.2, -1, plain(0x07050c));
+  box(18.6, 0.6, 2.6, 0, 0.3, -12.3, mat(wood, 6, 1));   // the stage
+  box(18.6, 0.06, 0.08, 0, 0.6, -11.0, GOLD, false);   // its gold nosing
+  const foot = new THREE.Mesh(new THREE.PlaneGeometry(18.4, 0.08), glow(0xffc37a)); foot.position.set(0, 0.52, -10.995); root.add(foot);   // footlights
+  // the side walls: tufted panels in gold frames between dark pilasters, wood below, a glowing cove up top; lamps on the pilasters
+  const lampGlow = radial('rgba(255,190,110,0.9)', 'rgba(255,140,60,0)');
+  for (const sx of [-1, 1]) {
+    const wx = sx * 9.29, face = -sx;   // (just inside the wall)
+    box(0.04, 3.2, 26, sx * 9.28, 1.6, -1, mat(wood, 12, 1), false);
+    box(0.06, 0.08, 26, sx * 9.26, 3.22, -1, GOLD, false);
+    for (let z = -10.5; z <= 9.6; z += 4.5) {
+      const p = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 4.6), mat(tufted, 3, 4)); p.position.set(wx + face * 0.01, 5.85, z + 2.25); p.rotation.y = face * Math.PI / 2; root.add(p);
+      for (const [w, h, dy, dz] of [[3.5, 0.06, 2.33, 0], [3.5, 0.06, -2.33, 0], [0.06, 4.72, 0, 1.73], [0.06, 4.72, 0, -1.73]]) box(0.05, h, w === 3.5 ? 3.5 : 0.06, wx + face * 0.02, 5.85 + dy, z + 2.25 + dz, GOLD, false);
+      box(0.18, 9, 0.5, sx * 9.2, 4.5, z, DARK, false);   // a pilaster
+      box(0.2, 9, 0.06, sx * 9.19, 4.5, z + 0.26, GOLD, false); box(0.2, 9, 0.06, sx * 9.19, 4.5, z - 0.26, GOLD, false);
+      const lamp = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.06, 0.4, 12, 1, true, 0, Math.PI), GOLD); lamp.position.set(sx * 9.1, 5.4, z); lamp.rotation.y = sx > 0 ? Math.PI : 0; root.add(lamp);
+      const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.07, 10, 8), glow(0xffe2b0)); bulb.position.set(sx * 9.06, 5.45, z); root.add(bulb);
+      const halo = new THREE.Mesh(new THREE.PlaneGeometry(2.2, 2.6), add(lampGlow)); halo.position.set(sx * 9.08, 5.6, z); halo.rotation.y = face * Math.PI / 2; halo.material.opacity = 0.55; root.add(halo);
     }
-    for (const sx of [-0.55, 0.55]) { const l = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.05, 0.12), glow(0x4ad0ff)); l.position.set(sx, y + 0.04, RZ(k) + 0.08); root.add(l); }   // aisle lights
+    const cove = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.05, 25.4), glow(0x8a5aff)); cove.position.set(sx * 9.25, 8.95, -1); root.add(cove);
   }
-  root.add(new THREE.Mesh(theaterMerge(seats), mat(seatT, 1, 1)), new THREE.Mesh(theaterMerge(backs), mat(seatT, 1, 2)), new THREE.Mesh(theaterMerge(arms), plain(0x1a1a1f)));
-  // the screen, its frame, the curtains
+  const coveB = new THREE.Mesh(new THREE.BoxGeometry(18.6, 0.05, 0.05), glow(0x8a5aff)); coveB.position.set(0, 8.95, 11.55); root.add(coveB);
+  // stadium seating: 8 rows, each 0.3 m higher; an aisle up the middle with lit steps; padded red seats
+  const cush = [], arms = [], cups = [], ROWS = 8, RZ = k => -5 + k * 1.6, RY = k => 0.3 * k;
+  for (let k = 1; k < ROWS; k++) { const z0 = RZ(k); box(18.6, RY(k), 11.6 - z0, 0, RY(k) / 2, (z0 + 11.6) / 2, mat(carpet, 6, 3)); }
+  const rowLetter = ch => tex(64, 64, (g, w, h) => { g.fillStyle = '#1a1208'; g.fillRect(0, 0, w, h); g.strokeStyle = '#d6a64a'; g.lineWidth = 4; g.strokeRect(3, 3, w - 6, h - 6); g.fillStyle = '#ffcf6a'; g.font = '900 40px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(ch, 32, 35); });
+  for (let k = 0; k < ROWS; k++) {
+    const y = RY(k), z = RZ(k) + 0.75, xs = [];
+    for (let x = -8.0; x <= 8.01; x += 0.8) if (Math.abs(x) >= 1.1) xs.push(x);
+    for (const x of xs) {
+      cush.push(rbox(0.56, 0.5, 0.13, 0.07).rotateX(-Math.PI / 2).translate(x, y + 0.44, z - 0.02));
+      cush.push(rbox(0.56, 0.84, 0.14, 0.12).rotateX(0.14).translate(x, y + 0.88, z + 0.34));
+      arms.push(new THREE.BoxGeometry(0.07, 0.05, 0.5).translate(x - 0.32, y + 0.66, z + 0.02));
+      arms.push(new THREE.BoxGeometry(0.05, 0.62, 0.42).translate(x - 0.32, y + 0.33, z + 0.08));
+      arms.push(new THREE.BoxGeometry(0.5, 0.26, 0.04).translate(x, y + 0.2, z - 0.22));
+      cups.push(new THREE.CylinderGeometry(0.045, 0.035, 0.07, 10, 1, true).translate(x - 0.32, y + 0.67, z - 0.24));
+    }
+    for (const ex of [xs.filter(v => v < 0).pop() + 0.32, xs[xs.length - 1] + 0.32]) {   // (the armrest closing each block of seats)
+      arms.push(new THREE.BoxGeometry(0.07, 0.05, 0.5).translate(ex, y + 0.66, z + 0.02)); arms.push(new THREE.BoxGeometry(0.05, 0.62, 0.42).translate(ex, y + 0.33, z + 0.08));
+    }
+    // the aisle: a light strip on each step, row letters on the end seats
+    const strip = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.03, 0.04), glow(0x4ad0ff)); strip.position.set(0, y + 0.02, RZ(k) + 0.03); root.add(strip);
+    for (const sx of [-1, 1]) {
+      const L = new THREE.Mesh(new THREE.PlaneGeometry(0.2, 0.2), new THREE.MeshBasicMaterial({ map: rowLetter('ABCDEFGH'[k]), fog: false }));
+      L.position.set(sx * 1.13, y + 0.5, z + 0.08); L.rotation.y = -sx * Math.PI / 2; root.add(L);
+    }
+  }
+  root.add(new THREE.Mesh(theaterMerge(cush), mat(seatT, 2, 2)), new THREE.Mesh(theaterMerge(arms), plain(0x1b1a20)), new THREE.Mesh(theaterMerge(cups), GOLD));
+  // the screen: black masking, a gold frame, folded velvet curtains drawn open, a scalloped valance; a glow round it
   const SC = new V3(0, 4.75, -13.45);
-  box(TH.sw + 0.6, TH.sh + 0.6, 0.2, SC.x, SC.y, SC.z - 0.12, plain(0x050505), false);
+  box(TH.sw + 0.6, TH.sh + 0.6, 0.2, SC.x, SC.y, SC.z - 0.12, BLACK, false);
+  const fw = TH.sw + 0.7, fh = TH.sh + 0.7;
+  for (const [w, h, x, y] of [[fw + 0.16, 0.08, 0, fh / 2], [fw + 0.16, 0.08, 0, -fh / 2], [0.08, fh, fw / 2, 0], [0.08, fh, -fw / 2, 0]]) box(w, h, 0.1, SC.x + x, SC.y + y, SC.z - 0.02, GOLD, false);
+  TH.halo = new THREE.Mesh(new THREE.PlaneGeometry(22, 13), add(radial('rgba(190,215,255,1)', 'rgba(120,150,255,0)'))); TH.halo.position.set(0, 4.75, -13.58); TH.halo.material.opacity = 0.12; root.add(TH.halo);
+  TH.spill = new THREE.Mesh(new THREE.PlaneGeometry(18, 9), add(radial('rgba(170,200,255,1)', 'rgba(120,150,255,0)'))); TH.spill.rotation.x = -Math.PI / 2; TH.spill.position.set(0, 0.62, -9.5); TH.spill.material.opacity = 0.05; root.add(TH.spill);
   const sc = document.createElement('canvas'); sc.width = 1024; sc.height = 576; TH.screenTex = new THREE.CanvasTexture(sc); TH.screenTex.colorSpace = THREE.SRGBColorSpace;
   TH.screen = new THREE.Mesh(new THREE.PlaneGeometry(TH.sw, TH.sh), new THREE.MeshBasicMaterial({ map: TH.screenTex, fog: false })); TH.screen.position.copy(SC); root.add(TH.screen);
-  box(2.7, 8.8, 0.35, -8.15, 4.4, -13.1, mat(velvet, 2, 1), false); box(2.7, 8.8, 0.35, 8.15, 4.4, -13.1, mat(velvet, 2, 1), false);
-  box(19.2, 0.6, 0.4, 0, 8.75, -13.05, mat(velvet, 8, 1), false);
-  // warm sconces along the walls; stars on the ceiling; the projector's beam from the booth at the back
-  for (let z = -9; z <= 9; z += 4.5) for (const sx of [-9.27, 9.27]) { const l = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.5, 0.3), glow(0xffb45a)); l.position.set(sx, 5.2, z); root.add(l); }
-  const sg = new THREE.BufferGeometry(), sp = new Float32Array(420 * 3);
-  for (let i = 0; i < 420; i++) { sp[i * 3] = (Math.random() - 0.5) * 18.4; sp[i * 3 + 1] = 8.97; sp[i * 3 + 2] = -12 + Math.random() * 23.4; }
+  const vm = (n) => { const m = mat(velvet, n, 1); return m; };
+  for (const sx of [-1, 1]) {
+    const c = new THREE.Mesh(folds(2.9, 8.7, 7, 0.13), vm(7)); c.position.set(sx * 8.1, 4.35, -13.0); root.add(c);
+    const tie = new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.05, 8, 24, Math.PI), GOLD); tie.position.set(sx * 8.1, 2.6, -12.8); tie.rotation.set(Math.PI / 2, 0, 0); root.add(tie);
+    const tassel = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.35, 10), GOLD); tassel.position.set(sx * 7.45, 2.35, -12.75); root.add(tassel);
+  }
+  const val = new THREE.Mesh(folds(19.4, 1.3, 22, 0.07, 0.28), vm(22)); val.position.set(0, 8.55, -12.9); root.add(val);
+  box(19.2, 0.12, 0.2, 0, 9.12, -12.85, GOLD, false);
+  // stars on the ceiling; the projector booth at the back, its beam with dust drifting in it
+  const sg = new THREE.BufferGeometry(), sp = new Float32Array(520 * 3);
+  for (let i = 0; i < 520; i++) { sp[i * 3] = (Math.random() - 0.5) * 18.4; sp[i * 3 + 1] = 8.97; sp[i * 3 + 2] = -12 + Math.random() * 23.4; }
   sg.setAttribute('position', new THREE.BufferAttribute(sp, 3));
   TH.stars = new THREE.Points(sg, new THREE.PointsMaterial({ color: 0xfff2c0, size: 0.05, transparent: true, opacity: 0.9, fog: false })); root.add(TH.stars);
-  box(1.6, 0.8, 0.1, 0, 7.4, 11.55, glow(0xfff0c8), false);
-  const L = 24.6, beamGeo = new THREE.CylinderGeometry(3.4, 0.3, L, 32, 1, true); beamGeo.rotateX(-Math.PI / 2);
+  box(2.0, 1.1, 0.12, 0, 7.4, 11.6, GOLD, false); box(1.6, 0.8, 0.1, 0, 7.4, 11.55, glow(0xfff0c8), false);
+  const BL = 24.6, beamGeo = new THREE.CylinderGeometry(3.4, 0.3, BL, 32, 1, true); beamGeo.rotateX(-Math.PI / 2);
   TH.beam = new THREE.Mesh(beamGeo, new THREE.MeshBasicMaterial({ color: 0xbfd8ff, transparent: true, opacity: 0.05, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false }));
-  TH.beam.position.set(0, 6.05, -1.05); TH.beam.rotation.x = -Math.atan2(7.4 - 4.75, L); root.add(TH.beam);
-  // signs: the name over the back, EXIT (tap to leave) over the door
-  const name = theaterSign('GILLA CINEMA', 'NOW SHOWING: ANYTHING ON YOUTUBE', 6.5); name.position.set(0, 7.0, 11.5); name.rotation.y = Math.PI; root.add(name);
-  box(2.0, 3.0, 0.1, -6.5, 1.5 + RY(ROWS - 1) * 0, 11.55, plain(0x120a08), false);
-  const exit = theaterSign('EXIT', 'TAP TO LEAVE THE THEATER', 2.2, '#4aff7a'); exit.position.set(-6.5, 3.9, 11.45); exit.rotation.y = Math.PI; root.add(exit);
+  TH.beam.position.set(0, 6.05, -1.05); TH.beam.rotation.x = -Math.atan2(7.4 - 4.75, BL); root.add(TH.beam);
+  const N = 260, mp = new Float32Array(N * 3); TH.moteSeed = new Float32Array(N * 3);
+  for (let i = 0; i < N; i++) { const t = Math.random(), r = (0.3 + 3.1 * t) * Math.sqrt(Math.random()), a = Math.random() * 6.28; TH.moteSeed.set([t, r * Math.cos(a), r * Math.sin(a)], i * 3); }
+  TH.motes = new THREE.Points(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(mp, 3)), new THREE.PointsMaterial({ color: 0xdfe8ff, size: 0.035, transparent: true, opacity: 0.5, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
+  root.add(TH.motes);
+  // signs: the name on the back wall, EXIT over the door (tap to leave), and a snack bar in the back corner
+  const TOP = RY(ROWS - 1);
+  { const bw = new THREE.Mesh(new THREE.PlaneGeometry(18.6, 6.3), mat(tufted, 16, 5.5)); bw.position.set(0, TOP + 3.25, 11.585); bw.rotation.y = Math.PI; root.add(bw);
+    box(18.6, 0.08, 0.06, 0, TOP + 0.1, 11.56, GOLD, false); box(18.6, 0.08, 0.06, 0, TOP + 6.4, 11.56, GOLD, false); }
+  const name = theaterSign('GILLA CINEMA', 'NOW SHOWING: ANYTHING ON YOUTUBE', 6.0); name.position.set(0, TOP + 3.1, 11.5); name.rotation.y = Math.PI; root.add(name);
+  box(1.5, 2.5, 0.1, -6.5, TOP + 1.25, 11.55, mat(wood, 1, 2), false); box(1.7, 0.08, 0.14, -6.5, TOP + 2.54, 11.55, GOLD, false);
+  const exit = theaterSign('EXIT', 'TAP TO LEAVE THE THEATER', 2.2, '#4aff7a'); exit.position.set(-6.5, TOP + 3.1, 11.45); exit.rotation.y = Math.PI; root.add(exit);
   theaterTap(exit, 2.2, 2.2 * 300 / 1024, () => theaterLeave());
+  box(3.4, 1.05, 0.8, 6.3, TOP + 0.525, 10.6, mat(wood, 3, 1), false); box(3.5, 0.06, 0.9, 6.3, TOP + 1.08, 10.6, GOLD, false);
+  const glass = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.8, 0.55), new THREE.MeshBasicMaterial({ color: 0xffe9a8, transparent: true, opacity: 0.18, depthWrite: false, fog: false })); glass.position.set(5.5, TOP + 1.51, 10.6); root.add(glass);
+  box(0.8, 0.14, 0.62, 5.5, TOP + 1.98, 10.6, plain(0xd01c2c), false); box(0.74, 0.06, 0.58, 5.5, TOP + 1.14, 10.6, plain(0xd01c2c), false);
+  const kp = new Float32Array(180 * 3); for (let i = 0; i < 180; i++) kp.set([5.5 + (Math.random() - 0.5) * 0.62, TOP + 1.18 + Math.random() * Math.random() * 0.5, 10.6 + (Math.random() - 0.5) * 0.46], i * 3);
+  root.add(new THREE.Points(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(kp, 3)), new THREE.PointsMaterial({ color: 0xfff0a0, size: 0.05, fog: false })));
+  const popGlow = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 1.6), add(radial('rgba(255,210,120,0.9)', 'rgba(255,160,60,0)'))); popGlow.position.set(5.5, TOP + 1.5, 10.25); popGlow.material.opacity = 0.35; root.add(popGlow);
+  for (let i = 0; i < 4; i++) { const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.055, 0.2, 12), plain(i % 2 ? 0xffffff : 0xd01c2c)); cup.position.set(6.4 + i * 0.22, TOP + 1.21, 10.45); root.add(cup); }
+  const snacks = theaterSign('SNACKS', 'POPCORN · SODA · CANDY', 2.8, '#ff5aa8'); snacks.position.set(6.3, TOP + 3.0, 11.45); snacks.rotation.y = Math.PI; root.add(snacks);
   // the search panels: one each side of the screen, turned toward the seats
   for (const side of [-1, 1]) {
     const k = { tex: null, mesh: null }, kc = document.createElement('canvas'); kc.width = 512; kc.height = 384;
     k.tex = new THREE.CanvasTexture(kc); k.tex.colorSpace = THREE.SRGBColorSpace;
     const at = new V3(side * 6.6, 0, -8.9);
-    box(0.5, 1.1, 0.4, at.x, 0.55, at.z, plain(0x22222a));
+    box(0.5, 1.1, 0.4, at.x, 0.55, at.z, plain(0x1b1a20)); box(0.56, 0.05, 0.46, at.x, 1.1, at.z, GOLD, false); box(0.7, 0.06, 0.6, at.x, 0.03, at.z, GOLD, false);
     k.mesh = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 1.05), new THREE.MeshBasicMaterial({ map: k.tex, fog: false, side: THREE.DoubleSide }));
     k.mesh.position.set(at.x, 1.65, at.z); k.mesh.rotation.set(-0.25, -side * 0.45, 0, 'YXZ'); root.add(k.mesh);
     const back = new THREE.Mesh(new THREE.PlaneGeometry(1.52, 1.17), glow(0x35ff9a)); back.position.set(0, 0, -0.02); k.mesh.add(back);
@@ -9316,6 +9402,14 @@ function updateTheater(dt) {
   if (TH.root.visible = near32(TH.O, 60)) {
     TH.stars.material.opacity = 0.7 + 0.25 * Math.sin(clock.t * 2.3);
     TH.beam.material.opacity = TH.vid.id ? 0.05 + 0.02 * Math.sin(clock.t * 7) : 0.02;
+    const on = TH.vid.id ? 1 : 0, fl = 0.9 + 0.1 * Math.sin(clock.t * 5.3) * Math.sin(clock.t * 2.1);
+    TH.halo.material.opacity = on ? 0.32 * fl : 0.1; TH.spill.material.opacity = on ? 0.12 * fl : 0.04; TH.motes.material.opacity = on ? 0.55 : 0.2;
+    const mp = TH.motes.geometry.attributes.position, S = TH.moteSeed, bx = TH.beam.position, tilt = TH.beam.rotation.x;
+    for (let i = 0; i < mp.count; i++) {   // dust drifting slowly through the beam
+      const t = S[i * 3], z = 11.25 - t * 24.6, x = S[i * 3 + 1] + Math.sin(clock.t * 0.3 + i) * 0.15, y0 = S[i * 3 + 2] + Math.sin(clock.t * 0.21 + i * 1.7) * 0.15;
+      mp.setXYZ(i, x, 7.4 - (7.4 - 4.75) * t + y0, z);
+    }
+    mp.needsUpdate = true;
     const key = TH.vid.id + '|' + TH.vid.title + '|' + renderer.xr.isPresenting + '|' + (TH.vr ? TH.vr.state + TH.vr.why : '');
     if (key !== TH.shownKey) { TH.shownKey = key; drawTheaterScreen(); TH.kiosks.forEach(drawTheaterKiosk); }
   }
