@@ -10932,7 +10932,7 @@ function nbBox(c, e) {   // a Bounds (m_Center, m_Extent) in Gilla_NewBase's spa
   const ctr = nb32(c); return new THREE.Box3(ctr.clone().sub(new V3(e.x, e.y, e.z)), ctr.clone().add(new V3(e.x, e.y, e.z)));
 }
 function nbMinMax(a, b) { const p = nb32(a), q = nb32(b); return new THREE.Box3(p.clone().min(q), p.clone().max(q)); }
-function screenPoke(s, press, depth = 0.12) { return s ? poke32(box32(M4(s.m), [0, 0, 0], [1, 1, depth]), press, 0.5) : null; }
+function screenPoke(s, press, depth = 0.12) { return s ? poke32(box32(M4(s.m), [0, 0, 0], [1, 1, depth]), press, 0.5, 0.35) : null; }   // (a screen set back in its machine: the frame round it doesn't stop a click)
 
 // ---- GillaStash: your own locker (the same one at all four). Drop things in the top; poke the screen and one drops out.
 const STASH32 = { list: (store('gilla.stash32') || []).filter(x => typeof x === 'string'), most: 20 };
@@ -10943,7 +10943,7 @@ class Stash32 {
     this.hop = this.f.hopper ? box32(M4(this.f.hopper.m), [0, 0, 0], [1, 1, 1], [1, 1, 1], 0.04) : null;
     this.tray = this.f.tray ? pt32(this.f.tray) : posOf(u); this.at = this.f.screen ? pt32(this.f.screen) : posOf(u);
     this.flash = ''; this.flashUntil = 0; this.queue = 0; this.nextOut = 0;
-    screenPoke(this.f.screen, h => this.press(h));
+    screenPoke(this.f.screen, h => this.press(h)) || poke32(groupBox32(null, 0.08, posOf(u)), h => this.press(h), 0.5, 0.35);   // (no screen in the map: the machine itself)
   }
   press(hand) {
     const h = hand ?? Toast.nearerHand(this.at);
