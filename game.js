@@ -9056,9 +9056,13 @@ function theaterUI() {
       <button data-x style="background:#1b1f27;color:#fff;border:1px solid #3a4150;border-radius:8px;font-size:18px;width:40px;height:40px;cursor:pointer">✕</button>
     </div>
     <form data-f style="display:flex;gap:8px;padding:12px 14px">
-      <input data-q type="search" enterkeyhint="search" autocomplete="off" placeholder="Search YouTube, or paste a YouTube link" style="flex:1;min-width:0;background:#0f121a;color:#fff;border:1px solid #35506a;border-radius:8px;padding:12px;font-size:16px;outline:none;user-select:text;-webkit-user-select:text">
+      <input data-q type="search" enterkeyhint="search" autocomplete="off" placeholder="Search YouTube, or paste a video or channel link" style="flex:1;min-width:0;background:#0f121a;color:#fff;border:1px solid #35506a;border-radius:8px;padding:12px;font-size:16px;outline:none;user-select:text;-webkit-user-select:text">
       <button style="background:#35ff9a;color:#04140b;border:0;border-radius:8px;padding:0 18px;font-weight:800;font-size:15px;cursor:pointer">SEARCH</button>
     </form>
+    <div style="display:flex;gap:8px;padding:0 14px 10px">
+      <button type="button" data-tab="videos" style="flex:1;border-radius:8px;padding:9px;font-weight:800;font-size:14px;cursor:pointer">VIDEOS</button>
+      <button type="button" data-tab="channels" style="flex:1;border-radius:8px;padding:9px;font-weight:800;font-size:14px;cursor:pointer">CHANNELS</button>
+    </div>
     <div data-s style="padding:0 14px 8px;color:#9fb3c8;font-size:13px;min-height:18px"></div>
     <div data-r style="flex:1;overflow-y:auto;padding:0 10px 10px;-webkit-overflow-scrolling:touch"></div>
     <div style="display:flex;align-items:center;gap:10px;padding:10px 14px;border-top:1px solid #1f3a2c;background:#0a0c12">
@@ -9071,30 +9075,54 @@ function theaterUI() {
   const $q = ui.querySelector('[data-q]'), $s = ui.querySelector('[data-s]'), $r = ui.querySelector('[data-r]');
   ui.querySelector('[data-x]').onclick = () => theaterSearchClose();
   ui.querySelector('[data-stop]').onclick = () => { theaterStop(); };
-  ui.querySelector('[data-f]').onsubmit = async e => {
-    e.preventDefault(); const q = $q.value.trim(); if (!q) return;
-    const id = theaterIdFrom(q); if (id) { theaterPlay(id, ''); theaterSearchClose(); return; }
-    const base = String(window.GILLA_SERVER || '').trim().replace(/\/+$/, '');
-    if (!base) { $s.textContent = 'Search needs the game server. You can still paste a YouTube link.'; return; }
-    $s.textContent = 'Searching… (the server may take a few seconds to wake up)'; $r.innerHTML = ''; $q.blur();
+  const base = () => String(window.GILLA_SERVER || '').trim().replace(/\/+$/, '');
+  const ask = async url => { try { const res = await fetch(base() + url, { signal: AbortSignal.timeout ? AbortSignal.timeout(25000) : undefined }); return await res.json(); } catch { return null; } };
+  const row = (thumb, round, title, sub, onTap) => {
+    const b = document.createElement('button'); b.type = 'button';
+    b.style.cssText = 'display:flex;gap:12px;align-items:center;width:100%;text-align:left;background:#0e1118;color:#fff;border:1px solid #1d2533;border-radius:10px;padding:8px;margin:0 0 8px;cursor:pointer';
+    const img = document.createElement('img'); img.src = thumb || ''; img.alt = ''; img.loading = 'lazy'; img.onerror = () => { img.style.visibility = 'hidden'; };
+    img.style.cssText = round ? 'width:76px;height:76px;border-radius:50%;object-fit:cover;flex:none;background:#111;margin:0 30px' : 'width:136px;height:76px;object-fit:cover;border-radius:6px;flex:none;background:#111';
+    const info = document.createElement('div'); info.style.cssText = 'min-width:0;flex:1';
+    const t = document.createElement('div'); t.textContent = title; t.style.cssText = 'font-weight:700;font-size:14px;line-height:1.3;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden';
+    const sb = document.createElement('div'); sb.textContent = sub; sb.style.cssText = 'color:#9fb3c8;font-size:12px;margin-top:4px';
+    info.append(t, sb); b.append(img, info); b.onclick = onTap; $r.appendChild(b); return b;
+  };
+  const showVideos = list => { for (const v of list) row(v.thumb, false, v.title, [v.channel, v.len].filter(Boolean).join(' · '), () => { theaterPlay(v.id, v.title); theaterSearchClose(); }); };
+  let mode = 'videos', lastChannels = null, lastQ = '';
+  const setTab = m => {
+    mode = m;
+    for (const b of ui.querySelectorAll('[data-tab]')) { const on = b.dataset.tab === m; b.style.background = on ? '#35ff9a' : '#141922'; b.style.color = on ? '#04140b' : '#cfe'; b.style.border = on ? '0' : '1px solid #2a3442'; }
+    $q.placeholder = m === 'channels' ? 'Search for a YouTube channel, or paste a channel link' : 'Search YouTube, or paste a video or channel link';
+  };
+  for (const b of ui.querySelectorAll('[data-tab]')) b.onclick = () => { setTab(b.dataset.tab); if ($q.value.trim() && $q.value.trim() !== lastQ + '\u0000') ui.querySelector('[data-f]').requestSubmit?.(); };
+  setTab('videos');
+  const openChannel = async (id, title) => {   // a channel's newest videos (with a way back)
+    if (!base()) { $s.textContent = 'Channels need the game server.'; return; }
     const mine = (TH.searchNo = (TH.searchNo || 0) + 1);
-    let list = null;
-    try { const res = await fetch(base + '/yt?q=' + encodeURIComponent(q), { signal: AbortSignal.timeout ? AbortSignal.timeout(25000) : undefined }); list = await res.json(); } catch { }
+    $s.textContent = 'Loading ' + (title || 'the channel') + '…'; $r.innerHTML = '';
+    const d = await ask('/yt?channel=' + encodeURIComponent(id)); if (mine !== TH.searchNo) return;
+    $r.innerHTML = '';
+    if (lastChannels) { const back = row('', false, '← Back to channels', '', () => { $r.innerHTML = ''; showChannels(lastChannels); $s.textContent = lastChannels.length + ' channels: tap one to see its videos.'; }); back.firstChild.style.display = 'none'; back.style.background = '#141922'; }
+    if (!d || !Array.isArray(d.list)) { $s.textContent = 'That channel didn\'t load right now. Try again.'; return; }
+    if (!d.list.length) { $s.textContent = d.channel ? 'No videos found on that channel.' : 'Couldn\'t find that channel.'; return; }
+    $s.textContent = (d.name || title || 'Channel') + ': ' + d.list.length + ' newest videos. Tap one to play it.';
+    showVideos(d.list);
+  };
+  const showChannels = list => { for (const c of list) row(c.thumb, true, c.title, [c.handle, c.subs].filter(Boolean).join(' · '), () => openChannel(c.channel, c.title)); };
+  ui.querySelector('[data-f]').onsubmit = async e => {
+    e.preventDefault(); const q = $q.value.trim(); if (!q) return; lastQ = q;
+    const id = theaterIdFrom(q); if (id) { theaterPlay(id, ''); theaterSearchClose(); return; }
+    const ch = /youtube\.com\/channel\/(UC[\w-]{22})/.exec(q) || /youtube\.com\/(@[\w.-]{1,60})/.exec(q) || /^(@[\w.-]{1,60})$/.exec(q);
+    if (ch) { lastChannels = null; $q.blur(); openChannel(ch[1], ch[1].startsWith('@') ? ch[1] : ''); return; }
+    if (!base()) { $s.textContent = 'Search needs the game server. You can still paste a YouTube link.'; return; }
+    $s.textContent = 'Searching… (the server may take a few seconds to wake up)'; $r.innerHTML = ''; $q.blur();
+    const mine = (TH.searchNo = (TH.searchNo || 0) + 1), chans = mode === 'channels';
+    const list = await ask('/yt?' + (chans ? 'type=channel&' : '') + 'q=' + encodeURIComponent(q));
     if (mine !== TH.searchNo) return;
     if (!Array.isArray(list)) { $s.textContent = 'Search didn\'t work right now. Try again, or paste a YouTube link.'; return; }
-    if (!list.length) { $s.textContent = 'No videos found. Try other words, or paste a YouTube link.'; return; }
-    $s.textContent = list.length + ' videos: tap one to play it on the big screen (everyone here sees it).';
-    for (const v of list) {
-      const row = document.createElement('button'); row.type = 'button';
-      row.style.cssText = 'display:flex;gap:12px;align-items:center;width:100%;text-align:left;background:#0e1118;color:#fff;border:1px solid #1d2533;border-radius:10px;padding:8px;margin:0 0 8px;cursor:pointer';
-      const img = document.createElement('img'); img.src = v.thumb; img.alt = ''; img.loading = 'lazy'; img.onerror = () => { img.style.visibility = 'hidden'; }; img.style.cssText = 'width:136px;height:76px;object-fit:cover;border-radius:6px;flex:none;background:#111';
-      const info = document.createElement('div'); info.style.cssText = 'min-width:0;flex:1';
-      const t = document.createElement('div'); t.textContent = v.title; t.style.cssText = 'font-weight:700;font-size:14px;line-height:1.3;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden';
-      const sub = document.createElement('div'); sub.textContent = [v.channel, v.len].filter(Boolean).join(' · '); sub.style.cssText = 'color:#9fb3c8;font-size:12px;margin-top:4px';
-      info.append(t, sub); row.append(img, info);
-      row.onclick = () => { theaterPlay(v.id, v.title); theaterSearchClose(); };
-      $r.appendChild(row);
-    }
+    if (!list.length) { $s.textContent = chans ? 'No channels found. Try other words, or paste a channel link.' : 'No videos found. Try other words, or paste a YouTube link.'; return; }
+    if (chans) { lastChannels = list; $s.textContent = list.length + ' channels: tap one to see its videos.'; showChannels(list); }
+    else { $s.textContent = list.length + ' videos: tap one to play it on the big screen (everyone here sees it).'; showVideos(list); }
   };
   document.body.appendChild(ui); TH.ui = ui; return ui;
 }
