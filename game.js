@@ -10895,7 +10895,7 @@ function machinesStep(dt, xr) {
   pokesStep(); oreMining(dt, xr);
 }
 function m32Click(origin, dir) {   // PC and phones: the machines' buttons, and a pickaxe at the ore
-  let best = null, bt = typeof PRESS_RANGE === 'number' ? PRESS_RANGE : 3;
+  let best = null, bt = Math.max(typeof PRESS_RANGE === 'number' ? PRESS_RANGE : 3, 5);   // (machines can be tapped from 5 m)
   for (const p of M32.pokes) { const t = p.box.ray(origin, dir); if (t >= 0 && t < bt) { bt = t; best = p; } }
   if (best) { const w = raycast(origin, dir, bt); if (!w || w.distance > bt - (best.through ?? 0.08)) { if (clock.t > best.next) { best.next = clock.t + best.cd; best.press(undefined); } return true; } }
   return oreClick(origin, dir);
@@ -10949,19 +10949,22 @@ class Stash32 {
     const h = hand ?? Toast.nearerHand(this.at);
     if (!renderer.xr.isPresenting) {   // a PC holding something: in it goes
       const held = heldBy[1] || heldBy[0];
-      if (held) { const i = heldBy[1] ? 1 : 0; heldBy[i] = null; held.hand = -1; this.put(held); return; }
+      if (held) { const i = heldBy[1] ? 1 : 0; heldBy[i] = null; held.hand = -1; this.put(held); Toast.show(h, 'STASH', 'STORED ' + (held.label || 'IT') + ' (' + STASH32.list.length + ' / ' + STASH32.most + ')', false); return; }
     }
-    if (!STASH32.list.length) { uiSfx(this.f.denySound, this.at); this.say('EMPTY'); return; }
+    // (every press says something, in front of you: an empty stash isn't a broken one)
+    if (!STASH32.list.length) { uiSfx(this.f.denySound, this.at); this.say('EMPTY'); Toast.show(h, 'STASH: EMPTY', 'BUY ITEMS AT THE BOLT SHOP, THEN DROP THEM IN THE TOP', true); return; }
     uiSfx(this.f.clickSound, this.at); this.queue++;
+    Toast.show(h, 'STASH', 'HERE YOU GO: ONE DROPS IN THE TRAY (' + (STASH32.list.length - 1) + ' LEFT)', false);
   }
   say(s) { this.flash = s; this.flashUntil = clock.t + 1.6; }
   put(it) {
     if (STASH32.list.length >= STASH32.most) { uiSfx(this.f.denySound, this.at); this.say('FULL'); it.obj.position.copy(this.tray).add(new V3(0, 0.1, 0)); it.v.set(0, 0, 0); it.still = 0; return; }
+    if (STASH32.list.length === 0 || !this.told) { this.told = true; Toast.show(Toast.nearerHand(this.at), 'STASH', 'STORED ' + (it.label || 'IT') + '. TAP THE SCREEN TO TAKE IT OUT', false); }
     STASH32.list.push(it.model); stashSave(); it.remove();
     sfx(pick32(this.f.putInSounds || [{ url: 'audio/Shop_Toggle.ogg' }]).url, this.at, 0.7); uiSfx(this.f.storedSound, this.at); this.say('STORED');
   }
   update(dt) {
-    const awake = near32(this.at, (this.f.wakeRange || 2.6) + 1);
+    const awake = near32(this.at, Math.max((this.f.wakeRange || 2.6) + 1, 5));
     if (awake !== this.awake) { this.awake = awake; uiSfx(awake ? this.f.bootSound : this.f.offSound, this.at, 0.5); this.shown = null; }
     if (this.hop) for (const it of [...items]) {
       if (it.gone || it.hand >= 0 || it.swallowed || isFuse(it) || !this.hop.has(it.obj.position)) continue;
