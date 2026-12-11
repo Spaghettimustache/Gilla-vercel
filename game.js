@@ -8908,7 +8908,7 @@ function drawTheaterScreen() {   // the 3D screen under the video (seen while it
   else {
     g.fillText('NOW PLAYING', W / 2, H * 0.5); g.fillStyle = '#ffffff'; g.font = 'bold 46px sans-serif'; theaterWrap(g, v.title || v.id, W / 2, H * 0.62, W - 120, 54, 2);
     g.fillStyle = '#9fffc8'; g.font = 'bold 30px sans-serif';
-    theaterWrap(g, renderer.xr.isPresenting ? 'YOUTUBE CAN\'T PLAY INSIDE A VR HEADSET: WATCH ON A PHONE, TABLET OR COMPUTER' : 'LOADING...', W / 2, H * 0.84, W - 120, 36, 2);
+    const V = TH.vr; theaterWrap(g, V && V.state === 'error' ? V.why : V && V.state === 'ended' ? 'THE VIDEO ENDED: PICK ANOTHER AT A SEARCH PANEL' : renderer.xr.isPresenting ? 'LOADING FOR VR (THE SERVER MAY TAKE A FEW SECONDS)...' : 'LOADING...', W / 2, H * 0.84, W - 120, 36, 2);
   }
   TH.screenTex.needsUpdate = true;
 }
@@ -8917,7 +8917,7 @@ function drawTheaterKiosk(k) {
   g.fillStyle = '#07080d'; g.fillRect(0, 0, W, H); g.strokeStyle = '#35ff9a'; g.lineWidth = 10; g.strokeRect(5, 5, W - 10, H - 10);
   g.strokeStyle = '#ffffff'; g.lineWidth = 12; g.beginPath(); g.arc(96, 92, 38, 0, 7); g.stroke(); g.beginPath(); g.moveTo(124, 120); g.lineTo(160, 156); g.stroke();   // a magnifier
   g.textAlign = 'left'; g.textBaseline = 'middle'; g.fillStyle = '#ffffff'; g.font = '900 62px sans-serif'; g.fillText('SEARCH', 190, 70); g.fillText('YOUTUBE', 190, 136);
-  g.fillStyle = '#35ff9a'; g.font = 'bold 40px sans-serif'; g.textAlign = 'center'; g.fillText(renderer.xr.isPresenting ? 'PHONE / TABLET / PC ONLY' : 'TAP HERE', W / 2, 228);
+  g.fillStyle = '#35ff9a'; g.font = 'bold 40px sans-serif'; g.textAlign = 'center'; g.fillText('TAP HERE', W / 2, 228);
   g.fillStyle = '#b9b2d6'; g.font = 'bold 26px sans-serif'; g.fillText(v.id ? 'NOW PLAYING:' : 'NOTHING PLAYING', W / 2, 284);
   if (v.id) { g.fillStyle = '#ffffff'; g.font = 'bold 28px sans-serif'; theaterWrap(g, v.title || v.id, W / 2, 322, W - 60, 32, 2); }
   k.tex.needsUpdate = true;
@@ -8996,7 +8996,7 @@ function buildTheater() {
     theaterTap(k.mesh, 1.4, 1.05, () => theaterSearchOpen());
     drawTheaterKiosk(k); TH.kiosks.push(k);
   }
-  theaterTap(TH.screen, TH.sw, TH.sh, () => { if (!TH.vid.id || renderer.xr.isPresenting) theaterSearchOpen(); });   // (with nothing on, the screen itself)
+  theaterTap(TH.screen, TH.sw, TH.sh, () => { if (!TH.vid.id) theaterSearchOpen(); });   // (with nothing on, the screen itself)
   colCells.set('theater:room', TH.col = lavaCol(coll));
   drawTheaterScreen();
   return root;
@@ -9151,12 +9151,157 @@ function theaterUI() {
 }
 function theaterUIRefresh() { if (!TH.ui) return; const v = TH.vid; TH.ui.querySelector('[data-n]').textContent = v.id ? 'Now playing: ' + (v.title || v.id) : 'Nothing playing'; }
 function theaterSearchOpen() {
-  if (renderer.xr.isPresenting) { Toast.show(1, 'MOVIE THEATER', 'YOUTUBE CAN\'T PLAY INSIDE A VR HEADSET: USE A PHONE, TABLET OR COMPUTER', true); return; }
+  if (renderer.xr.isPresenting) { theaterKbOpen(); return; }
   const ui = theaterUI(); try { document.exitPointerLock?.(); } catch { }
   theaterUIRefresh(); ui.style.display = 'flex';
   const q = ui.querySelector('[data-q]'); try { q.focus({ preventScroll: true }); } catch { }
 }
 function theaterSearchClose() { if (TH.ui) { TH.ui.style.display = 'none'; try { TH.ui.querySelector('[data-q]').blur(); } catch { } } }
+// ---- VR: the video itself on the 3D screen (the game server passes YouTube's stream through), and a 3D search panel
+const thBase = () => String(window.GILLA_SERVER || '').trim().replace(/\/+$/, '');
+function theaterVRStop() {
+  const V = TH.vr; if (!V) return; TH.vr = null;
+  for (const el of [V.v, V.a]) if (el) { try { el.pause(); el.removeAttribute('src'); el.load(); el.remove(); } catch { } }
+  if (V.tex) V.tex.dispose();
+  if (TH.screen) { TH.screen.material.map = TH.screenTex; TH.screen.material.needsUpdate = true; }
+  TH.shownKey = '';
+}
+function theaterVRSay(state, why = '') { if (TH.vr) { TH.vr.state = state; TH.vr.why = why; } TH.shownKey = ''; }
+async function theaterVRStart(id) {
+  theaterVRStop();
+  const V = TH.vr = { id, state: 'loading', why: '', v: null, a: null, tex: null, muted: false, syncAt: 0 }; TH.shownKey = '';
+  const base = thBase(); if (!base) { theaterVRSay('error', 'VR VIDEO NEEDS THE GAME SERVER'); return; }
+  let info = null; try { info = await (await fetch(base + '/ytv?info=1&id=' + id, { signal: AbortSignal.timeout ? AbortSignal.timeout(30000) : undefined })).json(); } catch { }
+  if (TH.vr !== V) return;
+  if (!info || !info.ok) { theaterVRSay('error', (info && info.why) || 'THE SERVER DIDN\'T ANSWER: TRY AGAIN'); return; }
+  const mk = (tag, f) => { const el = document.createElement(tag); el.crossOrigin = 'anonymous'; el.preload = 'auto'; el.playsInline = true; el.setAttribute('playsinline', ''); el.src = base + '/ytv?f=' + f + '&id=' + id; el.style.display = 'none'; document.body.appendChild(el); return el; };
+  V.v = mk('video', info.muxed ? 'muxed' : 'video'); if (!info.muxed) V.a = mk('audio', 'audio');
+  const at = () => Math.max(0, (performance.now() - TH.vid.t0) / 1000);
+  V.v.addEventListener('error', () => { if (TH.vr === V) theaterVRSay('error', 'THE VIDEO DIDN\'T LOAD: TRY ANOTHER'); });
+  V.v.addEventListener('ended', () => { if (TH.vr === V) theaterVRSay('ended'); });
+  V.v.addEventListener('loadedmetadata', async () => {
+    if (TH.vr !== V) return;
+    const d = V.v.duration, t = Number.isFinite(d) ? Math.min(at(), Math.max(0, d - 1)) : at();
+    try { V.v.currentTime = t; if (V.a) V.a.currentTime = t; } catch { }
+    V.tex = new THREE.VideoTexture(V.v); V.tex.colorSpace = THREE.SRGBColorSpace;
+    TH.screen.material.map = V.tex; TH.screen.material.needsUpdate = true;
+    const go = async () => { await V.v.play(); if (V.a) await V.a.play(); };
+    try { await go(); }
+    catch { V.muted = true; V.v.muted = true; if (V.a) V.a.muted = true; try { await go(); } catch { } Toast.show(2, 'MOVIE THEATER', 'PULL A TRIGGER TO TURN THE SOUND ON', false); }
+    theaterVRSay('playing');
+  });
+}
+function theaterVRUnmute() {   // (a trigger pull counts as a tap, so the sound may come on)
+  const V = TH.vr; if (!V || !V.muted) return;
+  V.muted = false; for (const el of [V.v, V.a]) if (el) { el.muted = false; el.play().catch(() => { }); }
+}
+renderer.xr.addEventListener('sessionstart', () => { try { renderer.xr.getSession().addEventListener('selectstart', theaterVRUnmute); } catch { } });
+function theaterVRStep() {
+  const want = TH.inside && TH.vid.id && renderer.xr.isPresenting;
+  if (!want) { if (TH.vr) theaterVRStop(); if (TH.kb && TH.kb.mesh.visible && !renderer.xr.isPresenting) theaterKbClose(); return; }
+  if (!TH.vr || TH.vr.id !== TH.vid.id) { theaterVRStart(TH.vid.id); return; }
+  const V = TH.vr; if (V.state !== 'playing' || !V.v) return;
+  if (V.a && !V.v.paused && Math.abs(V.a.currentTime - V.v.currentTime) > 0.3) { try { V.a.currentTime = V.v.currentTime; } catch { } }   // (sound in step with the picture)
+  if (clock.t > V.syncAt) {   // (in step with everyone else, every few seconds)
+    V.syncAt = clock.t + 4; const want = (performance.now() - TH.vid.t0) / 1000, d = V.v.duration;
+    if (Math.abs(V.v.currentTime - want) > 4 && (!Number.isFinite(d) || want < d - 1)) { try { V.v.currentTime = want; if (V.a) V.a.currentTime = want; } catch { } }
+    if (V.v.paused && !V.v.ended) V.v.play().catch(() => { });
+  }
+}
+// the 3D search panel: a keyboard, a VIDEOS / CHANNELS switch and the results, floating in front of you
+const KB = { W: 1024, H: 800, PW: 1.0, PH: 0.78125 };
+const KB_ROWS = ['1234567890', 'QWERTYUIOP', "ASDFGHJKL'", 'ZXCVBNM-?.'];
+function theaterKb() {
+  if (TH.kb) return TH.kb;
+  const c = document.createElement('canvas'); c.width = KB.W; c.height = KB.H;
+  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(KB.PW, KB.PH), new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide, fog: false, transparent: true, depthTest: false }));
+  mesh.renderOrder = 995; mesh.visible = false; scene.add(mesh);
+  const K = TH.kb = { mesh, tex, q: '', list: [], kind: 'videos', page: 0, status: 'TYPE, THEN PRESS SEARCH', mode: 'videos', chan: null, chans: null, flash: '', flashAt: 0, dirty: true };
+  const tap = (x, y, w, h, id, fn) => {   // a key (in the canvas' pixels)
+    const lb = new THREE.Box3(new V3((x / KB.W - 0.5) * KB.PW, (0.5 - (y + h) / KB.H) * KB.PH, -0.035), new V3(((x + w) / KB.W - 0.5) * KB.PW, (0.5 - y / KB.H) * KB.PH, 0.06)), inv = new THREE.Matrix4();
+    const loc = () => { mesh.updateMatrixWorld(true); return inv.copy(mesh.matrixWorld).invert(); };
+    poke32({
+      has: q => mesh.visible && lb.containsPoint(q.clone().applyMatrix4(loc())),
+      ray: (o, d) => { if (!mesh.visible) return -1; const r = new THREE.Ray(o.clone(), d.clone()).applyMatrix4(loc()), hit = r.intersectBox(lb, new V3()); return hit ? hit.distanceTo(r.origin) : -1; },
+    }, h2 => { K.flash = id; K.flashAt = clock.t + 0.18; K.dirty = true; try { haptic(h2 ?? 1, 0.3, 25); } catch { } sfx('audio/Gilla_ButtonPress_1.ogg', mesh.position, 0.35); fn(); }, 0.22, 0.2).top = true;
+    (K.keys ||= []).push({ x, y, w, h, id });
+  };
+  tap(944, 12, 68, 56, 'X', () => theaterKbClose());
+  tap(560, 12, 180, 56, 'TV', () => { K.mode = 'videos'; K.dirty = true; });
+  tap(752, 12, 180, 56, 'TC', () => { K.mode = 'channels'; K.dirty = true; });
+  for (let i = 0; i < 5; i++) tap(12, 152 + i * 62, 920, 58, 'R' + i, () => theaterKbPick(i));
+  tap(944, 152, 68, 150, 'UP', () => { K.page = Math.max(0, K.page - 1); K.dirty = true; });
+  tap(944, 308, 68, 150, 'DN', () => { if ((K.page + 1) * 5 < K.list.length) K.page++; K.dirty = true; });
+  KB_ROWS.forEach((row, r) => [...row].forEach((ch, i) => tap(12 + i * 100, 478 + r * 62, 92, 56, 'K' + ch, () => { if (K.q.length < 60) K.q += ch.toLowerCase(); K.dirty = true; })));
+  tap(12, 728, 400, 60, 'SP', () => { if (K.q.length < 60 && K.q && !K.q.endsWith(' ')) K.q += ' '; K.dirty = true; });
+  tap(420, 728, 180, 60, 'BS', () => { K.q = K.q.slice(0, -1); K.dirty = true; });
+  tap(608, 728, 180, 60, 'CL', () => { K.q = ''; K.dirty = true; });
+  tap(796, 728, 216, 60, 'GO', () => theaterKbSearch());
+  return K;
+}
+function theaterKbDraw() {
+  const K = TH.kb, g = K.tex.image.getContext('2d'), W = KB.W, H = KB.H, lit = id => K.flash === id && clock.t < K.flashAt;
+  const btn = (x, y, w, h, label, id, on = false, size = 30, col = '#ffffff') => {
+    g.fillStyle = lit(id) ? '#35ff9a' : on ? '#1d6b47' : '#161b26'; g.beginPath(); g.roundRect(x, y, w, h, 10); g.fill();
+    g.strokeStyle = on || lit(id) ? '#35ff9a' : '#2e3a4c'; g.lineWidth = 3; g.stroke();
+    g.fillStyle = lit(id) ? '#04140b' : col; g.font = 'bold ' + size + 'px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(label, x + w / 2, y + h / 2 + 1);
+  };
+  g.fillStyle = 'rgba(7,8,13,0.96)'; g.beginPath(); g.roundRect(0, 0, W, H, 22); g.fill(); g.strokeStyle = '#35ff9a'; g.lineWidth = 6; g.stroke();
+  g.textAlign = 'left'; g.textBaseline = 'middle'; g.fillStyle = '#35ff9a'; g.font = '900 34px sans-serif'; g.fillText('SEARCH YOUTUBE', 22, 40);
+  btn(560, 12, 180, 56, 'VIDEOS', 'TV', K.mode === 'videos', 26); btn(752, 12, 180, 56, 'CHANNELS', 'TC', K.mode === 'channels', 26); btn(944, 12, 68, 56, '✕', 'X', false, 30);
+  g.fillStyle = '#0f121a'; g.beginPath(); g.roundRect(12, 80, 1000, 60, 10); g.fill(); g.strokeStyle = '#35506a'; g.lineWidth = 3; g.stroke();
+  g.textAlign = 'left'; g.fillStyle = K.q ? '#ffffff' : '#6a7a90'; g.font = 'bold 32px sans-serif';
+  let shown = K.q || (K.mode === 'channels' ? 'TYPE A CHANNEL NAME' : 'TYPE WHAT TO WATCH'); while (g.measureText(shown).width > 960 && shown.length > 1) shown = shown.slice(1);
+  g.fillText(shown + (K.q && Math.floor(clock.t * 2) % 2 ? '|' : ''), 28, 111);
+  const rows = K.list.slice(K.page * 5, K.page * 5 + 5);
+  if (!rows.length) { g.fillStyle = '#9fb3c8'; g.font = 'bold 28px sans-serif'; g.textAlign = 'center'; g.fillText(K.status, 472, 300); }
+  rows.forEach((v, i) => {
+    const y = 152 + i * 62; g.fillStyle = lit('R' + i) ? '#1d6b47' : '#0e1118'; g.beginPath(); g.roundRect(12, y, 920, 58, 10); g.fill();
+    g.textAlign = 'left'; let t = v.back ? '← BACK TO CHANNELS' : (v.title || ''); g.font = 'bold 25px sans-serif'; g.fillStyle = '#ffffff';
+    while (g.measureText(t).width > 880 && t.length > 1) t = t.slice(0, -2) + '…'; g.fillText(t, 26, y + 20);
+    g.font = '19px sans-serif'; g.fillStyle = '#9fb3c8'; g.fillText(v.back ? '' : v.channelId ? [v.handle, v.subs].filter(Boolean).join(' · ') : [v.channel, v.len].filter(Boolean).join(' · '), 26, y + 44);
+  });
+  if (K.list.length > 5) { btn(944, 152, 68, 150, '▲', 'UP', false, 34); btn(944, 308, 68, 150, '▼', 'DN', false, 34); g.fillStyle = '#9fb3c8'; g.font = '18px sans-serif'; g.textAlign = 'center'; g.fillText((K.page + 1) + '/' + Math.ceil(K.list.length / 5), 978, 468); }
+  if (rows.length) { g.fillStyle = '#9fb3c8'; g.font = '18px sans-serif'; g.textAlign = 'left'; g.fillText(K.status, 16, 466); }
+  KB_ROWS.forEach((row, r) => [...row].forEach((ch, i) => btn(12 + i * 100, 478 + r * 62, 92, 56, ch, 'K' + ch, false, 30)));
+  btn(12, 728, 400, 60, 'SPACE', 'SP', false, 28); btn(420, 728, 180, 60, '⌫ DELETE', 'BS', false, 26); btn(608, 728, 180, 60, 'CLEAR', 'CL', false, 26);
+  btn(796, 728, 216, 60, 'SEARCH', 'GO', true, 30, '#ffffff');
+  K.tex.needsUpdate = true;
+}
+async function theaterKbSearch() {
+  const K = TH.kb, q = K.q.trim(); if (!q) { K.status = 'TYPE SOMETHING FIRST'; K.dirty = true; return; }
+  const base = thBase(); if (!base) { K.status = 'SEARCH NEEDS THE GAME SERVER'; K.dirty = true; return; }
+  const chans = K.mode === 'channels', mine = (K.no = (K.no || 0) + 1);
+  K.list = []; K.page = 0; K.status = 'SEARCHING…'; K.dirty = true;
+  let list = null; try { list = await (await fetch(base + '/yt?' + (chans ? 'type=channel&' : '') + 'q=' + encodeURIComponent(q))).json(); } catch { }
+  if (mine !== K.no) return;
+  if (!Array.isArray(list)) { K.status = 'SEARCH DIDN\'T WORK: TRY AGAIN'; K.dirty = true; return; }
+  K.list = chans ? list.map(c => ({ ...c, channelId: c.channel })) : list; K.chans = chans ? K.list : null;
+  K.status = list.length ? (chans ? 'TAP A CHANNEL TO SEE ITS VIDEOS' : 'TAP A VIDEO TO PLAY IT FOR EVERYONE') : 'NOTHING FOUND: TRY OTHER WORDS'; K.dirty = true;
+}
+async function theaterKbPick(i) {
+  const K = TH.kb, v = K.list[K.page * 5 + i]; if (!v) return;
+  if (v.back) { K.list = K.chans || []; K.page = 0; K.status = 'TAP A CHANNEL TO SEE ITS VIDEOS'; K.dirty = true; return; }
+  if (v.channelId) {
+    const mine = (K.no = (K.no || 0) + 1); K.list = []; K.page = 0; K.status = 'LOADING ' + (v.title || 'CHANNEL').toUpperCase() + '…'; K.dirty = true;
+    let d = null; try { d = await (await fetch(thBase() + '/yt?channel=' + encodeURIComponent(v.channelId))).json(); } catch { }
+    if (mine !== K.no) return;
+    K.list = [{ back: true }, ...((d && d.list) || [])]; K.status = d && d.list && d.list.length ? (d.name || v.title) + ': NEWEST VIDEOS' : 'NO VIDEOS FOUND'; K.dirty = true; return;
+  }
+  theaterPlay(v.id, v.title); theaterKbClose();
+}
+function theaterKbOpen() {
+  const K = theaterKb(), h = headWorld(), f = new V3(); camera.getWorldDirection(f); f.y = 0; if (f.lengthSq() < 1e-4) f.set(0, 0, -1); f.normalize();
+  K.mesh.position.copy(h).addScaledVector(f, 0.55).add(new V3(0, -0.28, 0));
+  K.mesh.lookAt(h.clone().add(new V3(0, -0.1, 0))); K.mesh.visible = true; K.dirty = true;
+}
+function theaterKbClose() { if (TH.kb) TH.kb.mesh.visible = false; }
+function theaterKbStep() {
+  const K = TH.kb; if (!K || !K.mesh.visible) return;
+  if (!TH.inside || K.mesh.position.distanceTo(headWorld()) > 3) { theaterKbClose(); return; }
+  if (K.dirty || (K.flash && clock.t > K.flashAt) || Math.floor(clock.t * 2) !== K.blink) { K.blink = Math.floor(clock.t * 2); K.dirty = false; if (clock.t > K.flashAt) K.flash = ''; theaterKbDraw(); }
+}
 function updateTheater(dt) {
   if (!TH.root) { if (TH.vid.id) { } return; }
   const head = headWorld(), inside = theaterHere(head);
@@ -9171,10 +9316,10 @@ function updateTheater(dt) {
   if (TH.root.visible = near32(TH.O, 60)) {
     TH.stars.material.opacity = 0.7 + 0.25 * Math.sin(clock.t * 2.3);
     TH.beam.material.opacity = TH.vid.id ? 0.05 + 0.02 * Math.sin(clock.t * 7) : 0.02;
-    const key = TH.vid.id + '|' + TH.vid.title + '|' + renderer.xr.isPresenting;
+    const key = TH.vid.id + '|' + TH.vid.title + '|' + renderer.xr.isPresenting + '|' + (TH.vr ? TH.vr.state + TH.vr.why : '');
     if (key !== TH.shownKey) { TH.shownKey = key; drawTheaterScreen(); TH.kiosks.forEach(drawTheaterKiosk); }
   }
-  theaterFrameStep();
+  theaterFrameStep(); theaterVRStep(); theaterKbStep();
 }
 
 // ===== FLOOR IS LAVA (on MOD MENU WARS' old pod: its PLAY button, and the sign the ape holds). A spiral tower of six levels

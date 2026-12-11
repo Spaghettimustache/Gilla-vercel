@@ -9,6 +9,7 @@
 import http from 'node:http';
 import crypto from 'node:crypto';
 import roomServer, { room } from './room.js';
+import { ytvHandle } from './ytplay.js';
 import { search as ytSearch, searchChannels as ytChannels, channelVideos as ytChannel } from './yt.js';
 
 const PORT = Number(process.env.PORT) || 8080;
@@ -112,6 +113,8 @@ function attach(socket, conn) {
 const server = http.createServer(async (req, res) => {
   res.setHeader('Access-Control-Allow-Origin', '*');
   if (req.url === '/' || req.url === '/health') { res.writeHead(200, { 'content-type': 'text/plain' }); res.end('Gilla game server is running\n'); return; }
+  if (req.method === 'OPTIONS') { res.writeHead(204, { 'access-control-allow-methods': 'GET', 'access-control-allow-headers': 'range', 'access-control-max-age': '86400' }); res.end(); return; }
+  if (req.url.startsWith('/ytv?')) { try { await ytvHandle(req, res); } catch (e) { console.warn('ytv', e.message); if (!res.headersSent) { res.writeHead(500); res.end(); } } return; }   // VR video
   if (req.url.startsWith('/yt?')) {   // the movie theater's YouTube search
     let out = [];
     try {
