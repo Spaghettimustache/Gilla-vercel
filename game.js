@@ -8960,6 +8960,7 @@ function buildTheater() {
   const GOLD = plain(0xd8a640), DARK = plain(0x15121a), BLACK = plain(0x050505);
   const coll = [];
   const box = (w, h, d, x, y, z, m, collide = true) => { const g = new THREE.BoxGeometry(w, h, d); g.translate(x, y, z); root.add(new THREE.Mesh(g, m)); if (collide) coll.push(g.clone().translate(O.x, O.y, O.z)); return g; };
+  const solid = (w, h, d, x, y, z) => coll.push(new THREE.BoxGeometry(w, h, d).translate(x + O.x, y + O.y, z + O.z));   // (felt, not seen)
   const rbox = (w, h, d, r) => {   // a box with rounded edges (seats, pedestals)
     const s = new THREE.Shape(), x = -w / 2, y = -h / 2; r = Math.min(r, w / 2 - 0.001, h / 2 - 0.001);
     s.moveTo(x + r, y); s.lineTo(x + w - r, y); s.quadraticCurveTo(x + w, y, x + w, y + r); s.lineTo(x + w, y + h - r); s.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
@@ -8989,7 +8990,7 @@ function buildTheater() {
     for (let z = -10.5; z <= 9.6; z += 4.5) {
       const p = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 4.6), mat(tufted, 3, 4)); p.position.set(wx + face * 0.01, 5.85, z + 2.25); p.rotation.y = face * Math.PI / 2; root.add(p);
       for (const [w, h, dy, dz] of [[3.5, 0.06, 2.33, 0], [3.5, 0.06, -2.33, 0], [0.06, 4.72, 0, 1.73], [0.06, 4.72, 0, -1.73]]) box(0.05, h, w === 3.5 ? 3.5 : 0.06, wx + face * 0.02, 5.85 + dy, z + 2.25 + dz, GOLD, false);
-      box(0.18, 9, 0.5, sx * 9.2, 4.5, z, DARK, false);   // a pilaster
+      box(0.18, 9, 0.5, sx * 9.2, 4.5, z, DARK);   // a pilaster
       box(0.2, 9, 0.06, sx * 9.19, 4.5, z + 0.26, GOLD, false); box(0.2, 9, 0.06, sx * 9.19, 4.5, z - 0.26, GOLD, false);
       const lamp = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.06, 0.4, 12, 1, true, 0, Math.PI), GOLD); lamp.position.set(sx * 9.1, 5.4, z); lamp.rotation.y = sx > 0 ? Math.PI : 0; root.add(lamp);
       const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.07, 10, 8), glow(0xffe2b0)); bulb.position.set(sx * 9.06, 5.45, z); root.add(bulb);
@@ -9016,6 +9017,10 @@ function buildTheater() {
     for (const ex of [xs.filter(v => v < 0).pop() + 0.32, xs[xs.length - 1] + 0.32]) {   // (the armrest closing each block of seats)
       arms.push(new THREE.BoxGeometry(0.07, 0.05, 0.5).translate(ex, y + 0.66, z + 0.02)); arms.push(new THREE.BoxGeometry(0.05, 0.62, 0.42).translate(ex, y + 0.33, z + 0.08));
     }
+    for (const blk of [xs.filter(v => v < 0), xs.filter(v => v > 0)]) {   // seats are solid: the seat, then the taller back
+      const x0 = blk[0] - 0.36, x1 = blk[blk.length - 1] + 0.36, cx = (x0 + x1) / 2, w = x1 - x0;
+      solid(w, 0.52, 0.56, cx, y + 0.26, z - 0.02); solid(w, 1.32, 0.2, cx, y + 0.66, z + 0.36);
+    }
     // the aisle: a light strip on each step, row letters on the end seats
     const strip = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.03, 0.04), glow(0x4ad0ff)); strip.position.set(0, y + 0.02, RZ(k) + 0.03); root.add(strip);
     for (const sx of [-1, 1]) {
@@ -9026,7 +9031,7 @@ function buildTheater() {
   root.add(new THREE.Mesh(theaterMerge(cush), mat(seatT, 2, 2)), new THREE.Mesh(theaterMerge(arms), plain(0x1b1a20)), new THREE.Mesh(theaterMerge(cups), GOLD));
   // the screen: black masking, a gold frame, folded velvet curtains drawn open, a scalloped valance; a glow round it
   const SC = new V3(0, 4.75, -13.45);
-  box(TH.sw + 0.6, TH.sh + 0.6, 0.2, SC.x, SC.y, SC.z - 0.12, BLACK, false);
+  box(TH.sw + 0.6, TH.sh + 0.6, 0.2, SC.x, SC.y, SC.z - 0.12, BLACK);
   const fw = TH.sw + 0.7, fh = TH.sh + 0.7;
   for (const [w, h, x, y] of [[fw + 0.16, 0.08, 0, fh / 2], [fw + 0.16, 0.08, 0, -fh / 2], [0.08, fh, fw / 2, 0], [0.08, fh, -fw / 2, 0]]) box(w, h, 0.1, SC.x + x, SC.y + y, SC.z - 0.02, GOLD, false);
   TH.halo = new THREE.Mesh(new THREE.PlaneGeometry(22, 13), add(radial('rgba(190,215,255,1)', 'rgba(120,150,255,0)'))); TH.halo.position.set(0, 4.75, -13.58); TH.halo.material.opacity = 0.12; root.add(TH.halo);
@@ -9035,7 +9040,7 @@ function buildTheater() {
   TH.screen = new THREE.Mesh(new THREE.PlaneGeometry(TH.sw, TH.sh), new THREE.MeshBasicMaterial({ map: TH.screenTex, fog: false })); TH.screen.position.copy(SC); root.add(TH.screen);
   const vm = (n) => { const m = mat(velvet, n, 1); return m; };
   for (const sx of [-1, 1]) {
-    const c = new THREE.Mesh(folds(2.9, 8.7, 7, 0.13), vm(7)); c.position.set(sx * 8.1, 4.35, -13.0); root.add(c);
+    const c = new THREE.Mesh(folds(2.9, 8.7, 7, 0.13), vm(7)); c.position.set(sx * 8.1, 4.35, -13.0); root.add(c); solid(2.9, 8.7, 0.4, sx * 8.1, 4.35, -13.0);
     const tie = new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.05, 8, 24, Math.PI), GOLD); tie.position.set(sx * 8.1, 2.6, -12.8); tie.rotation.set(Math.PI / 2, 0, 0); root.add(tie);
     const tassel = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.35, 10), GOLD); tassel.position.set(sx * 7.45, 2.35, -12.75); root.add(tassel);
   }
@@ -9059,11 +9064,11 @@ function buildTheater() {
   { const bw = new THREE.Mesh(new THREE.PlaneGeometry(18.6, 6.3), mat(tufted, 16, 5.5)); bw.position.set(0, TOP + 3.25, 11.585); bw.rotation.y = Math.PI; root.add(bw);
     box(18.6, 0.08, 0.06, 0, TOP + 0.1, 11.56, GOLD, false); box(18.6, 0.08, 0.06, 0, TOP + 6.4, 11.56, GOLD, false); }
   const name = theaterSign('GILLA CINEMA', 'NOW SHOWING: ANYTHING ON YOUTUBE', 6.0); name.position.set(0, TOP + 3.1, 11.5); name.rotation.y = Math.PI; root.add(name);
-  box(1.5, 2.5, 0.1, -6.5, TOP + 1.25, 11.55, mat(wood, 1, 2), false); box(1.7, 0.08, 0.14, -6.5, TOP + 2.54, 11.55, GOLD, false);
+  box(1.5, 2.5, 0.1, -6.5, TOP + 1.25, 11.55, mat(wood, 1, 2)); box(1.7, 0.08, 0.14, -6.5, TOP + 2.54, 11.55, GOLD, false);
   const exit = theaterSign('EXIT', 'TAP TO LEAVE THE THEATER', 2.2, '#4aff7a'); exit.position.set(-6.5, TOP + 3.1, 11.45); exit.rotation.y = Math.PI; root.add(exit);
   theaterTap(exit, 2.2, 2.2 * 300 / 1024, () => theaterLeave());
-  box(3.4, 1.05, 0.8, 6.3, TOP + 0.525, 10.6, mat(wood, 3, 1), false); box(3.5, 0.06, 0.9, 6.3, TOP + 1.08, 10.6, GOLD, false);
-  const glass = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.8, 0.55), new THREE.MeshBasicMaterial({ color: 0xffe9a8, transparent: true, opacity: 0.18, depthWrite: false, fog: false })); glass.position.set(5.5, TOP + 1.51, 10.6); root.add(glass);
+  box(3.4, 1.05, 0.8, 6.3, TOP + 0.525, 10.6, mat(wood, 3, 1)); box(3.5, 0.06, 0.9, 6.3, TOP + 1.08, 10.6, GOLD, false);
+  const glass = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.8, 0.55), new THREE.MeshBasicMaterial({ color: 0xffe9a8, transparent: true, opacity: 0.18, depthWrite: false, fog: false })); glass.position.set(5.5, TOP + 1.51, 10.6); root.add(glass); solid(0.8, 1.0, 0.62, 5.5, TOP + 1.58, 10.6);
   box(0.8, 0.14, 0.62, 5.5, TOP + 1.98, 10.6, plain(0xd01c2c), false); box(0.74, 0.06, 0.58, 5.5, TOP + 1.14, 10.6, plain(0xd01c2c), false);
   const kp = new Float32Array(180 * 3); for (let i = 0; i < 180; i++) kp.set([5.5 + (Math.random() - 0.5) * 0.62, TOP + 1.18 + Math.random() * Math.random() * 0.5, 10.6 + (Math.random() - 0.5) * 0.46], i * 3);
   root.add(new THREE.Points(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(kp, 3)), new THREE.PointsMaterial({ color: 0xfff0a0, size: 0.05, fog: false })));
@@ -9077,7 +9082,7 @@ function buildTheater() {
     const at = new V3(side * 6.6, 0, -8.9);
     box(0.5, 1.1, 0.4, at.x, 0.55, at.z, plain(0x1b1a20)); box(0.56, 0.05, 0.46, at.x, 1.1, at.z, GOLD, false); box(0.7, 0.06, 0.6, at.x, 0.03, at.z, GOLD, false);
     k.mesh = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 1.05), new THREE.MeshBasicMaterial({ map: k.tex, fog: false, side: THREE.DoubleSide }));
-    k.mesh.position.set(at.x, 1.65, at.z); k.mesh.rotation.set(-0.25, -side * 0.45, 0, 'YXZ'); root.add(k.mesh);
+    k.mesh.position.set(at.x, 1.65, at.z); k.mesh.rotation.set(-0.25, -side * 0.45, 0, 'YXZ'); root.add(k.mesh); solid(1.3, 1.0, 0.5, at.x, 1.65, at.z);
     const back = new THREE.Mesh(new THREE.PlaneGeometry(1.52, 1.17), glow(0x35ff9a)); back.position.set(0, 0, -0.02); k.mesh.add(back);
     theaterTap(k.mesh, 1.4, 1.05, () => theaterSearchOpen());
     drawTheaterKiosk(k); TH.kiosks.push(k);
