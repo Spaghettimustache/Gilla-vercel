@@ -9436,12 +9436,12 @@ function updateTheater(dt) {
 //       turn, the items); this draws the room, the gun, the boards, the drama and your buttons.
 // ---- the items (dealt 2 each at the start, +1 to everyone left after each knockout; up to 4; used on your turn)
 const RR_ITEM = {
-  peek: { name: 'MAGNIFIER', tip: 'SEE IF THE NEXT PULL IS LIVE', col: '#7ad7ff' },
-  spin: { name: 'RESPIN', tip: 'SPIN THE CYLINDER: ODDS BACK TO 1 IN 6', col: '#c58aff' },
-  cuffs: { name: 'HANDCUFFS', tip: 'THE NEXT PLAYER LOSES THEIR TURN', col: '#c9c9d6' },
-  shield: { name: 'SHIELD', tip: 'BLOCKS THE NEXT BULLET THAT HITS YOU', col: '#5aa8ff' },
-  free: { name: 'FREE SHOT', tip: 'SHOOT SOMEONE ELSE WITHOUT A STAR', col: '#ff8a4a' },
-  banana: { name: 'BANANA', tip: 'RACK THE GUN: THE NEXT ROUND FLIES OUT', col: '#ffd84a' },
+  peek: { name: 'MAGNIFIER', tip: 'SEE IF THE NEXT PULL IS LIVE', col: '#a8c4cc' },
+  spin: { name: 'RESPIN', tip: 'SPIN THE CYLINDER: ODDS BACK TO 1 IN 6', col: '#b8a6c0' },
+  cuffs: { name: 'HANDCUFFS', tip: 'THE NEXT PLAYER LOSES THEIR TURN', col: '#bcbcc2' },
+  shield: { name: 'SHIELD', tip: 'BLOCKS THE NEXT BULLET THAT HITS YOU', col: '#9ab8d8' },
+  free: { name: 'FREE SHOT', tip: 'SHOOT SOMEONE ELSE WITHOUT A STAR', col: '#d89a6a' },
+  banana: { name: 'BANANA', tip: 'RACK THE GUN: THE NEXT ROUND FLIES OUT', col: '#e2c460' },
 };
 function rrIcon(g, it, cx, cy, s, col) {   // a small drawn icon for each item
   g.save(); g.translate(cx, cy); g.scale(s / 100, s / 100); g.lineCap = 'round'; g.lineJoin = 'round'; g.strokeStyle = col; g.fillStyle = col; g.lineWidth = 9;
@@ -9479,8 +9479,8 @@ function rrSound(kind) {   // made on the spot: a bang, a click, the cylinder sp
     else if (kind === 'spin') { for (let i = 0; i < 14; i++) noise(0.012, 1, 0.5, 4200, 'highpass', t + i * 0.035 * (1 + i * 0.06)); }
     else if (kind === 'cock') { noise(0.03, 1, 0.8, 2500, 'bandpass'); noise(0.03, 1, 0.7, 1500, 'bandpass', t + 0.09); }
     else if (kind === 'beat') { tone(70, 45, 0.16, 0.7); tone(70, 45, 0.14, 0.5, t + 0.2); }
-    else if (kind === 'win') { [523, 659, 784, 1047, 784, 1047].forEach((f, i) => tone(f, f, i > 3 ? 0.5 : 0.25, 0.25, t + i * 0.12, 'triangle')); }
-    else if (kind === 'out') { [392, 370, 349, 294].forEach((f, i) => tone(f, f * 0.97, i === 3 ? 0.7 : 0.28, 0.16, t + 0.5 + i * 0.3, 'sawtooth')); }
+    else if (kind === 'win') { [261.6, 329.6, 392, 523.3].forEach((f, i) => tone(f, f * 0.999, 2.4, 0.12, t + i * 0.06, 'sine')); tone(130.8, 130.7, 2.6, 0.12, t, 'triangle'); }
+    else if (kind === 'out') { tone(4100, 3900, 3.5, 0.05, t + 0.2, 'sine'); tone(60, 40, 0.8, 0.5, t, 'sine'); noise(1.2, 3, 0.2, 300, 'lowpass', t + 0.05); }   // (ringing ears)
     else if (kind === 'shield') { tone(400, 1600, 0.35, 0.35, t, 'triangle'); tone(800, 2400, 0.3, 0.2, t + 0.05, 'sine'); }
     else if (kind === 'peek') { tone(1200, 1800, 0.12, 0.2, t, 'sine'); tone(1800, 1200, 0.12, 0.2, t + 0.13, 'sine'); }
     else if (kind === 'cuffs') { for (let i = 0; i < 4; i++) noise(0.05, 2, 0.6, 3500 + i * 400, 'bandpass', t + i * 0.07); }
@@ -9508,61 +9508,74 @@ function buildRoulette() {
   const O = RR.O = rrOrigin(), root = RR.root = new THREE.Group(); root.position.copy(O); scene.add(root);
   const tex = (w, h, draw) => lavaCanvasTex(w, h, draw, true);
   const planks = tex(256, 256, (g, w, h) => { for (let y = 0; y < h; y += 32) { g.fillStyle = `hsl(20,40%,${12 + Math.random() * 6}%)`; g.fillRect(0, y, w, 32); g.fillStyle = 'rgba(0,0,0,0.5)'; g.fillRect(0, y, w, 2); const x = Math.random() * w; g.fillRect(x, y, 2, 32); for (let i = 0; i < 6; i++) { g.fillStyle = 'rgba(255,200,150,0.04)'; g.fillRect(0, y + 4 + Math.random() * 24, w, 1); } } });
-  const damask = tex(256, 256, (g, w, h) => {
-    g.fillStyle = '#1b0b10'; g.fillRect(0, 0, w, h);
-    for (let y = 0; y < h; y += 128) for (let x = 0; x < w; x += 128) for (const [ox, oy] of [[0, 0], [64, 64]]) {
-      const X = x + ox + 32, Y = y + oy + 32; g.strokeStyle = 'rgba(200,60,80,0.35)'; g.lineWidth = 3;
-      g.beginPath(); g.ellipse(X, Y, 14, 26, 0, 0, 7); g.stroke(); g.beginPath(); g.ellipse(X, Y, 26, 12, 0, 0, 7); g.stroke(); g.fillStyle = 'rgba(214,166,74,0.5)'; g.beginPath(); g.arc(X, Y, 4, 0, 7); g.fill();
-    }
+  const damask = tex(256, 256, (g, w, h) => {   // old, dark, striped wallpaper
+    g.fillStyle = '#2b2418'; g.fillRect(0, 0, w, h);
+    for (let x = 0; x < w; x += 32) { g.fillStyle = x % 64 ? 'rgba(0,0,0,0.14)' : 'rgba(255,236,190,0.035)'; g.fillRect(x, 0, 16, h); }
+    for (let y = 0; y < h; y += 64) for (let x = 0; x < w; x += 64) { const X = x + ((y / 64) % 2 ? 32 : 0) + 16, Y = y + 32; g.strokeStyle = 'rgba(190,160,100,0.09)'; g.lineWidth = 2; g.beginPath(); g.moveTo(X, Y - 14); g.quadraticCurveTo(X + 10, Y, X, Y + 14); g.quadraticCurveTo(X - 10, Y, X, Y - 14); g.stroke(); }
+    for (let i = 0; i < 5000; i++) { g.fillStyle = `rgba(0,0,0,${Math.random() * 0.1})`; g.fillRect(Math.random() * w, Math.random() * h, 2, 2); }
   });
-  const felt = tex(1024, 1024, (g, w, h) => {
-    const gr = g.createRadialGradient(512, 512, 60, 512, 512, 520); gr.addColorStop(0, '#1f7a43'); gr.addColorStop(1, '#0b3d22'); g.fillStyle = gr; g.fillRect(0, 0, w, h);
-    for (let i = 0; i < 9000; i++) { g.fillStyle = `rgba(${Math.random() < 0.5 ? '255,255,255' : '0,0,0'},0.05)`; g.fillRect(Math.random() * w, Math.random() * h, 2, 2); }
-    g.strokeStyle = '#d6a64a'; g.lineWidth = 6; g.beginPath(); g.arc(512, 512, 470, 0, 7); g.stroke(); g.lineWidth = 3; g.beginPath(); g.arc(512, 512, 200, 0, 7); g.stroke();
-    for (let i = 0; i < 8; i++) {   // a wedge in front of each place, numbered
-      const a = rrAng(i); g.strokeStyle = 'rgba(214,166,74,0.6)'; g.lineWidth = 3; g.beginPath(); g.moveTo(512 + Math.sin(a + Math.PI / 8) * 200, 512 + Math.cos(a + Math.PI / 8) * 200); g.lineTo(512 + Math.sin(a + Math.PI / 8) * 470, 512 + Math.cos(a + Math.PI / 8) * 470); g.stroke();
-      g.save(); g.translate(512 + Math.sin(a) * 380, 512 + Math.cos(a) * 380); g.rotate(-a); g.fillStyle = '#f3d27a'; g.font = '900 64px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(String(i + 1), 0, 0); g.restore();
+  const panelT = tex(256, 256, (g, w, h) => {   // raised walnut panels below the rail
+    g.fillStyle = '#2a1a0e'; g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 50; i++) { g.strokeStyle = `rgba(${Math.random() < 0.5 ? '90,60,32' : '10,6,2'},0.35)`; g.lineWidth = 1 + Math.random() * 2; const x = Math.random() * w; g.beginPath(); g.moveTo(x, 0); g.bezierCurveTo(x + 6, h * 0.3, x - 6, h * 0.7, x, h); g.stroke(); }
+    g.strokeStyle = 'rgba(0,0,0,0.6)'; g.lineWidth = 6; g.strokeRect(24, 24, w - 48, h - 48); g.strokeStyle = 'rgba(140,96,52,0.4)'; g.lineWidth = 2; g.strokeRect(30, 30, w - 60, h - 60);
+  });
+  const felt = tex(1024, 1024, (g, w, h) => {   // worn baize
+    const gr = g.createRadialGradient(512, 512, 60, 512, 512, 520); gr.addColorStop(0, '#1e4a32'); gr.addColorStop(1, '#0d2a1c'); g.fillStyle = gr; g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 14000; i++) { g.fillStyle = `rgba(${Math.random() < 0.5 ? '255,255,255' : '0,0,0'},0.045)`; g.fillRect(Math.random() * w, Math.random() * h, 2, 2); }
+    for (let i = 0; i < 8; i++) { const a = rrAng(i), X = 512 + Math.sin(a) * 400, Y = 512 + Math.cos(a) * 400, wr = g.createRadialGradient(X, Y, 0, X, Y, 110); wr.addColorStop(0, 'rgba(160,170,130,0.12)'); wr.addColorStop(1, 'rgba(160,170,130,0)'); g.fillStyle = wr; g.fillRect(X - 120, Y - 120, 240, 240); }   // (worn where hands rest)
+    g.strokeStyle = 'rgba(200,175,120,0.28)'; g.lineWidth = 3; g.beginPath(); g.arc(512, 512, 470, 0, 7); g.stroke(); g.beginPath(); g.arc(512, 512, 205, 0, 7); g.stroke();
+    for (let i = 0; i < 8; i++) {
+      const a = rrAng(i); g.save(); g.translate(512 + Math.sin(a) * 420, 512 + Math.cos(a) * 420); g.rotate(-a); g.fillStyle = 'rgba(214,190,140,0.4)'; g.font = 'bold 40px Georgia, serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII'][i], 0, 0); g.restore();
     }
-    g.fillStyle = 'rgba(243,210,122,0.85)'; g.font = '900 56px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('GILLA', 512, 488); g.font = 'bold 30px sans-serif'; g.fillText('ROULETTE', 512, 540);
+    g.fillStyle = 'rgba(214,190,140,0.22)'; g.font = 'italic bold 50px Georgia, serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('Gilla & Co.', 512, 500); g.font = 'italic 24px Georgia, serif'; g.fillText('est. 1924', 512, 546);
   });
   felt.wrapS = felt.wrapT = THREE.ClampToEdgeWrapping;
   const mat = (map, rx, ry) => { const t = map.clone(); t.needsUpdate = true; t.repeat.set(rx, ry); return new THREE.MeshMatcapMaterial({ matcap, map: t }); };
   const plain = c => new THREE.MeshMatcapMaterial({ matcap, color: c }), glow = c => new THREE.MeshBasicMaterial({ color: c, fog: false });
   const add = (inner, outer) => new THREE.MeshBasicMaterial({ map: tex(128, 128, (g) => { const gr = g.createRadialGradient(64, 64, 0, 64, 64, 64); gr.addColorStop(0, inner); gr.addColorStop(1, outer); g.fillStyle = gr; g.fillRect(0, 0, 128, 128); }), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, side: THREE.DoubleSide });
-  const GOLD = plain(0xd8a640), coll = [];
+  const GOLD = plain(0x9c7a3e), coll = [];   // (aged brass)
   const box = (w, h, d, x, y, z, m, collide = true) => { const g = new THREE.BoxGeometry(w, h, d); g.translate(x, y, z); root.add(new THREE.Mesh(g, m)); if (collide) coll.push(g.clone().translate(O.x, O.y, O.z)); return g; };
   // the room: 16 x 16, 7 high
   box(16.6, 0.4, 16.6, 0, -0.2, 0, mat(planks, 5, 5)); box(16.6, 0.4, 16.6, 0, 7.2, 0, plain(0x0a0608));
   for (const [w, d, x, z] of [[16.6, 0.4, 0, -8.5], [16.6, 0.4, 0, 8.5], [0.4, 16.6, -8.5, 0], [0.4, 16.6, 8.5, 0]]) {
     box(w, 7.4, d, x, 3.5, z, mat(damask, Math.max(w, d) / 2.5, 3));
-    box(w === 0.4 ? 0.06 : w, 2.0, w === 0.4 ? d : 0.06, x - Math.sign(x) * 0.22, 1.0, z - Math.sign(z) * 0.22, mat(planks, 6, 1), false);   // wood wainscot
-    box(w === 0.4 ? 0.08 : w, 0.08, w === 0.4 ? d : 0.08, x - Math.sign(x) * 0.24, 2.0, z - Math.sign(z) * 0.24, GOLD, false);
+    box(w === 0.4 ? 0.06 : w, 2.4, w === 0.4 ? d : 0.06, x - Math.sign(x) * 0.22, 1.2, z - Math.sign(z) * 0.22, mat(panelT, Math.max(w, d) / 1.4, 1), false);   // walnut panelling
+    box(w === 0.4 ? 0.1 : w, 0.08, w === 0.4 ? d : 0.1, x - Math.sign(x) * 0.25, 2.4, z - Math.sign(z) * 0.25, plain(0x3a2414), false);   // the rail
+    box(w === 0.4 ? 0.12 : w, 0.3, w === 0.4 ? d : 0.12, x - Math.sign(x) * 0.25, 7.0, z - Math.sign(z) * 0.25, plain(0x2a1c10), false);   // the crown
   }
   // the table: green felt, a wooden rim, one heavy leg
   const top = new THREE.CylinderGeometry(RR_TABLE, RR_TABLE, 0.12, 64); top.translate(0, RR_TOP - 0.06, 0);
   const feltMat = new THREE.MeshMatcapMaterial({ matcap, color: 0xffffff }), side = plain(0x2a160c);
-  const topMesh = new THREE.Mesh(top, [side, new THREE.MeshBasicMaterial({ map: felt, fog: false }), side]); root.add(topMesh); coll.push(top.clone().translate(O.x, O.y, O.z));
+  const topMesh = new THREE.Mesh(top, [side, new THREE.MeshMatcapMaterial({ matcap, map: felt }), side]); root.add(topMesh); coll.push(top.clone().translate(O.x, O.y, O.z));
   const rim = new THREE.Mesh(new THREE.TorusGeometry(RR_TABLE, 0.1, 10, 72), mat(planks, 8, 1)); rim.rotation.x = Math.PI / 2; rim.position.y = RR_TOP - 0.02; root.add(rim);
   const leg = new THREE.CylinderGeometry(0.28, 0.6, RR_TOP - 0.1, 24); leg.translate(0, (RR_TOP - 0.1) / 2, 0); root.add(new THREE.Mesh(leg, plain(0x24120a))); coll.push(leg.clone().translate(O.x, O.y, O.z));
   // one lamp over it: a chain, a shade, a cone of light and dust; a glow on the felt
   box(0.04, 2.3, 0.04, 0, 5.95, 0, GOLD, false);
-  const shade = new THREE.Mesh(new THREE.ConeGeometry(0.75, 0.5, 32, 1, true), new THREE.MeshMatcapMaterial({ matcap, color: 0x1d5a35, side: THREE.DoubleSide })); shade.position.y = 4.6; root.add(shade);
+  const shade = new THREE.Mesh(new THREE.ConeGeometry(0.75, 0.5, 32, 1, true), new THREE.MeshMatcapMaterial({ matcap, color: 0x1a3a26, side: THREE.DoubleSide })); shade.position.y = 4.6; root.add(shade);
   const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.14, 16, 10), glow(0xfff1c8)); bulb.position.y = 4.42; root.add(bulb);
-  const cone = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 2.7, 3.5, 40, 1, true), new THREE.MeshBasicMaterial({ color: 0xfff0c8, transparent: true, opacity: 0.07, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false })); cone.position.y = 4.35 - 1.75; root.add(cone);
-  const pool = new THREE.Mesh(new THREE.CircleGeometry(2.6, 48), add('rgba(255,235,190,0.55)', 'rgba(255,200,120,0)')); pool.rotation.x = -Math.PI / 2; pool.position.y = RR_TOP + 0.005; root.add(pool);
+  const cone = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 2.7, 3.5, 40, 1, true), new THREE.MeshBasicMaterial({ color: 0xffdcaa, transparent: true, opacity: 0.045, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false })); cone.position.y = 4.35 - 1.75; root.add(cone);
+  const pool = new THREE.Mesh(new THREE.CircleGeometry(2.6, 48), add('rgba(255,220,170,0.38)', 'rgba(255,190,120,0)')); pool.rotation.x = -Math.PI / 2; pool.position.y = RR_TOP + 0.005; root.add(pool);
   const N = 140, dp = new Float32Array(N * 3); for (let i = 0; i < N; i++) { const r = Math.random() * 2.3, a = Math.random() * 6.28; dp.set([Math.cos(a) * r, 1.1 + Math.random() * 3.2, Math.sin(a) * r], i * 3); }
-  RR.dust = new THREE.Points(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(dp, 3)), new THREE.PointsMaterial({ color: 0xfff0d0, size: 0.03, transparent: true, opacity: 0.45, depthWrite: false, blending: THREE.AdditiveBlending, fog: false })); root.add(RR.dust);
+  RR.dust = new THREE.Points(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(dp, 3)), new THREE.PointsMaterial({ color: 0xffe8c8, size: 0.025, transparent: true, opacity: 0.3, depthWrite: false, blending: THREE.AdditiveBlending, fog: false })); root.add(RR.dust);
   // wall lamps
   for (const [x, z, ry] of [[-8.25, -4, Math.PI / 2], [-8.25, 4, Math.PI / 2], [8.25, -4, -Math.PI / 2], [8.25, 4, -Math.PI / 2], [-4, -8.25, 0], [4, -8.25, 0]]) {
-    const b = new THREE.Mesh(new THREE.SphereGeometry(0.09, 10, 8), glow(0xffd9a0)); b.position.set(x, 3.6, z); root.add(b);
-    const h = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 1.9), add('rgba(255,180,110,0.8)', 'rgba(255,120,60,0)')); h.position.set(x + Math.sign(-x) * (Math.abs(x) > 8 ? 0.02 : 0), 3.7, z + Math.sign(-z) * (Math.abs(z) > 8 ? 0.02 : 0)); h.rotation.y = ry; h.material.opacity = 0.6; root.add(h);
+    const b = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.11, 0.2, 14), new THREE.MeshBasicMaterial({ color: 0xf0d8b0, fog: false })); b.position.set(x * 0.985, 3.62, z * 0.985); root.add(b);   // a frosted shade
+    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.04, 0.22), GOLD); arm.position.set(x * 0.992, 3.5, z * 0.992); arm.rotation.y = ry + Math.PI / 2; root.add(arm);
+    const h = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 1.7), add('rgba(255,200,140,0.55)', 'rgba(255,150,80,0)')); h.position.set(x + Math.sign(-x) * (Math.abs(x) > 8 ? 0.02 : 0), 3.75, z + Math.sign(-z) * (Math.abs(z) > 8 ? 0.02 : 0)); h.rotation.y = ry; h.material.opacity = 0.4; root.add(h);
   }
+  // tobacco haze: a few soft layers, drifting
+  const hazeT = lavaCanvasTex(512, 512, (g, w, h) => { for (let i = 0; i < 70; i++) { const x = Math.random() * w, y = Math.random() * h, r = 30 + Math.random() * 90, gr = g.createRadialGradient(x, y, 0, x, y, r); gr.addColorStop(0, 'rgba(220,210,190,0.16)'); gr.addColorStop(1, 'rgba(220,210,190,0)'); g.fillStyle = gr; g.fillRect(x - r, y - r, r * 2, r * 2); } }, true);
+  RR.haze = [2.4, 3.3, 4.1].map((y, i) => { const m = new THREE.Mesh(new THREE.CircleGeometry(6.5, 48), new THREE.MeshBasicMaterial({ map: hazeT, transparent: true, opacity: 0.2 - i * 0.04, depthWrite: false, fog: false, side: THREE.DoubleSide })); m.rotation.x = -Math.PI / 2; m.position.y = y; root.add(m); return m; });
   // a round rug under the table; chips, cards and a glass on the felt
-  const rug = new THREE.Mesh(new THREE.CircleGeometry(4.2, 64), new THREE.MeshBasicMaterial({ map: lavaCanvasTex(512, 512, (g, w, h) => {
-    g.fillStyle = '#3a0a12'; g.fillRect(0, 0, w, h); g.strokeStyle = '#d6a64a'; g.lineWidth = 10; g.beginPath(); g.arc(256, 256, 245, 0, 7); g.stroke(); g.lineWidth = 4; g.beginPath(); g.arc(256, 256, 225, 0, 7); g.stroke();
-    for (let i = 0; i < 32; i++) { const a = i / 32 * 6.283; g.fillStyle = i % 2 ? '#d6a64a' : '#8a1a2a'; g.beginPath(); g.arc(256 + Math.cos(a) * 235, 256 + Math.sin(a) * 235, 5, 0, 7); g.fill(); }
-    for (let i = 0; i < 3000; i++) { g.fillStyle = 'rgba(0,0,0,0.12)'; g.fillRect(Math.random() * w, Math.random() * h, 2, 2); }
-  }), fog: true }));
+  const rug = new THREE.Mesh(new THREE.CircleGeometry(4.2, 64), new THREE.MeshMatcapMaterial({ matcap, map: lavaCanvasTex(1024, 1024, (g, w, h) => {   // a faded Persian rug
+    g.fillStyle = '#4a1c18'; g.fillRect(0, 0, w, h); const C = 512;
+    const ring = (r0, r1, col) => { g.fillStyle = col; g.beginPath(); g.arc(C, C, r1, 0, 7); g.arc(C, C, r0, 0, 7, true); g.fill(); };
+    ring(470, 505, '#1e2436'); ring(440, 470, '#7a5a34'); ring(400, 440, '#1e2436'); ring(392, 400, '#a08050');
+    for (let i = 0; i < 48; i++) { const a = i / 48 * 6.283, x = C + Math.cos(a) * 420, y = C + Math.sin(a) * 420; g.fillStyle = i % 2 ? '#6a2a20' : '#8a7050'; g.beginPath(); g.moveTo(x, y - 12); g.lineTo(x + 10, y); g.lineTo(x, y + 12); g.lineTo(x - 10, y); g.closePath(); g.fill(); }
+    for (let k = 0; k < 16; k++) { const a = k / 16 * 6.283; g.save(); g.translate(C, C); g.rotate(a); g.fillStyle = k % 2 ? '#3a2430' : '#5a3a24'; g.beginPath(); g.moveTo(0, 120); g.quadraticCurveTo(40, 230, 0, 360); g.quadraticCurveTo(-40, 230, 0, 120); g.fill(); g.restore(); }
+    g.fillStyle = '#1e2436'; g.beginPath(); g.arc(C, C, 120, 0, 7); g.fill(); g.fillStyle = '#a08050'; g.beginPath(); g.arc(C, C, 70, 0, 7); g.fill(); g.fillStyle = '#5a2018'; g.beginPath(); g.arc(C, C, 40, 0, 7); g.fill();
+    for (let i = 0; i < 26000; i++) { g.fillStyle = `rgba(${Math.random() < 0.4 ? '220,200,160' : '0,0,0'},${Math.random() * 0.1})`; g.fillRect(Math.random() * w, Math.random() * h, 2, 2); }   // (wear)
+  }) }));
   rug.rotation.x = -Math.PI / 2; rug.position.y = 0.006; root.add(rug);
   const chipCols = [0xc0283c, 0x2a6cff, 0x1e1e22, 0x2fa65a, 0xf0f0f0];
   const chipG = [], chipM = [];
@@ -9586,43 +9599,56 @@ function buildRoulette() {
   // a bar along the right-hand wall: counter, shelves of glowing bottles; the Hall of Fame over it
   box(0.8, 1.15, 6, 7.7, 0.575, 0, mat(planks, 1, 3)); box(0.9, 0.06, 6.1, 7.68, 1.18, 0, GOLD, false);
   for (const y of [2.5, 3.2]) box(0.3, 0.04, 5.4, 8.12, y, 0, mat(planks, 1, 3), false);
-  const bottleCols = [0x3dff8a, 0xff5a66, 0xffd45a, 0x7ad7ff, 0xc58aff, 0xff9a3a];
+  const bottleCols = [0x6a4a14, 0x2a4a2a, 0x8a8a7a, 0x4a2a10, 0x7a3a1a, 0x3a5a4a];
+  const mirror = new THREE.Mesh(new THREE.PlaneGeometry(5.6, 1.6), plain(0x2c3032)); mirror.position.set(8.27, 2.95, 0); mirror.rotation.y = -Math.PI / 2; root.add(mirror);
   for (const y of [2.52, 3.22]) for (let z = -2.5; z <= 2.5; z += 0.36) {
-    const c = bottleCols[Math.floor(Math.abs(z * 7 + y * 3)) % 6], b = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.07, 0.3, 10), new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 0.75, fog: true }));
+    const c = bottleCols[Math.floor(Math.abs(z * 7 + y * 3)) % 6], b = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.07, 0.3, 10), new THREE.MeshMatcapMaterial({ matcap, color: c, transparent: true, opacity: 0.88 }));
     b.position.set(8.12, y + 0.17, z); root.add(b); const nk = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.03, 0.1, 8), b.material); nk.position.set(8.12, y + 0.37, z); root.add(nk);
   }
-  const barGlow = new THREE.Mesh(new THREE.PlaneGeometry(6, 1.6), add('rgba(255,170,90,0.5)', 'rgba(255,120,60,0)')); barGlow.position.set(8.26, 2.9, 0); barGlow.rotation.y = -Math.PI / 2; barGlow.material.opacity = 0.5; root.add(barGlow);
+  const barGlow = new THREE.Mesh(new THREE.PlaneGeometry(6, 1.6), add('rgba(255,170,90,0.5)', 'rgba(255,120,60,0)')); barGlow.position.set(8.26, 2.9, 0); barGlow.rotation.y = -Math.PI / 2; barGlow.material.opacity = 0.12; root.add(barGlow);
   RR.hallTex = rrTex(1024, 640);
   const hall = new THREE.Mesh(new THREE.PlaneGeometry(4.4, 2.75), new THREE.MeshBasicMaterial({ map: RR.hallTex, fog: false })); hall.position.set(8.2, 5.1, 0); hall.rotation.y = -Math.PI / 2; root.add(hall);
   box(0.06, 2.85, 4.5, 8.25, 5.1, 0, GOLD, false);
   // spotlights from the ceiling: one on whoever's turn it is, one (red) on whoever's being aimed at
   const spot = (c) => { const m = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.8, 7.0, 28, 1, true), new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false }));
     const pool = new THREE.Mesh(new THREE.CircleGeometry(0.8, 32), add('rgba(255,255,255,0.9)', 'rgba(255,255,255,0)')); pool.rotation.x = -Math.PI / 2; pool.material.color.setHex(c); pool.material.opacity = 0; root.add(m, pool); return { m, pool, at: new V3(), on: 0 }; };
-  RR.spotA = spot(0xd8ffe8); RR.spotB = spot(0xff4a58); RR.spotW = spot(0xffd45a);
+  RR.spotA = spot(0xffe2b8); RR.spotB = spot(0xffd6b0); RR.spotW = spot(0xffd890);
   // confetti for the winner; smoke from the barrel; a red flash for whoever's hit (round your head, so VR sees it too)
   const CN = 260, cp = new Float32Array(CN * 3), cc = new Float32Array(CN * 3); RR.confV = new Float32Array(CN * 3);
-  for (let i = 0; i < CN; i++) { const c = new THREE.Color().setHSL(Math.random(), 0.9, 0.6); cc.set([c.r, c.g, c.b], i * 3); }
-  RR.conf = new THREE.Points(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(cp, 3)).setAttribute('color', new THREE.BufferAttribute(cc, 3)), new THREE.PointsMaterial({ size: 0.07, vertexColors: true, fog: false }));
+  for (let i = 0; i < CN; i++) { const c = new THREE.Color().setHSL(0.11 + Math.random() * 0.03, 0.65, 0.4 + Math.random() * 0.25); cc.set([c.r, c.g, c.b], i * 3); }   // (gold coins)
+  RR.conf = new THREE.Points(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(cp, 3)).setAttribute('color', new THREE.BufferAttribute(cc, 3)), new THREE.PointsMaterial({ size: 0.05, vertexColors: true, fog: false }));
   RR.conf.visible = false; RR.conf.frustumCulled = false; root.add(RR.conf);
   const SN = 40; RR.smokeV = new Float32Array(SN * 4);
   RR.smoke = new THREE.Points(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(SN * 3), 3)), new THREE.PointsMaterial({ size: 0.25, color: 0xbfbfbf, transparent: true, opacity: 0.35, depthWrite: false, fog: false, map: lavaCanvasTex(64, 64, (g) => { const gr = g.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, 'rgba(255,255,255,0.9)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(0, 0, 64, 64); }) }));
   RR.smoke.visible = false; RR.smoke.frustumCulled = false; root.add(RR.smoke);
-  RR.hurt = new THREE.Mesh(new THREE.SphereGeometry(0.3, 16, 12), new THREE.MeshBasicMaterial({ color: 0xff0010, transparent: true, opacity: 0, side: THREE.BackSide, depthTest: false, depthWrite: false, fog: false })); RR.hurt.renderOrder = 999; RR.hurt.visible = false; scene.add(RR.hurt);
+  RR.hurt = new THREE.Mesh(new THREE.SphereGeometry(0.3, 16, 12), new THREE.MeshBasicMaterial({ color: 0x080706, transparent: true, opacity: 0, side: THREE.BackSide, depthTest: false, depthWrite: false, fog: false })); RR.hurt.renderOrder = 999; RR.hurt.visible = false; scene.add(RR.hurt);
   RR.bubble = new THREE.Mesh(new THREE.SphereGeometry(0.6, 24, 16), new THREE.MeshBasicMaterial({ color: 0x5aa8ff, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, fog: false })); RR.bubble.visible = false; root.add(RR.bubble);
   RR.nana = new THREE.Mesh(new THREE.TorusGeometry(0.09, 0.025, 8, 16, Math.PI * 0.9), plain(0xffd84a)); RR.nana.visible = false; root.add(RR.nana);
   RR.bulb = bulb; RR.cone = cone;
   // a place for each of 8: a ring on the floor, a name tag over it
   for (let i = 0; i < 8; i++) {
     const p = rrSpot(i).sub(O);
-    const ring = new THREE.Mesh(new THREE.RingGeometry(0.42, 0.52, 40), new THREE.MeshBasicMaterial({ color: 0x5a4a2a, transparent: true, opacity: 0.8, side: THREE.DoubleSide, fog: false })); ring.rotation.x = -Math.PI / 2; ring.position.set(p.x, 0.012, p.z); root.add(ring); RR.rings.push(ring);
-    const t = rrTex(512, 256), tag = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, transparent: true, depthWrite: false, fog: false })); tag.scale.set(1.3, 0.65, 1); tag.position.set(p.x, 2.6, p.z); root.add(tag); RR.tags.push({ tag, t, key: '' });
+    const ring = new THREE.Mesh(new THREE.RingGeometry(0.44, 0.5, 40), new THREE.MeshBasicMaterial({ color: 0x5a4a2a, side: THREE.DoubleSide })); ring.rotation.x = -Math.PI / 2; ring.position.set(p.x, 0.012, p.z); root.add(ring); RR.rings.push(ring);
+    const t = rrTex(512, 256), tag = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, transparent: true, depthWrite: false, fog: false })); tag.scale.set(1.05, 0.525, 1); tag.position.set(p.x, 2.5, p.z); root.add(tag); RR.tags.push({ tag, t, key: '' });
+  }
+  // a candle in a brass holder at each place, on the table's edge: lit while that player's in, snuffed when they're out
+  RR.candles = [];
+  const wispT = lavaCanvasTex(64, 64, (g) => { const gr = g.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, 'rgba(200,200,200,0.8)'); gr.addColorStop(1, 'rgba(200,200,200,0)'); g.fillStyle = gr; g.fillRect(0, 0, 64, 64); });
+  for (let i = 0; i < 8; i++) {
+    const a = rrAng(i) + 0.22, x = Math.sin(a) * 1.95, z = Math.cos(a) * 1.95;
+    const dish = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.08, 0.02, 16), GOLD); dish.position.set(x, RR_TOP + 0.01, z); root.add(dish);
+    const wax = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.027, 0.14, 12), plain(0xe8dcc0)); wax.position.set(x, RR_TOP + 0.09, z); root.add(wax);
+    const flame = new THREE.Mesh(new THREE.ConeGeometry(0.014, 0.05, 8), new THREE.MeshBasicMaterial({ color: 0xffc870, fog: false })); flame.geometry.translate(0, 0.025, 0); flame.position.set(x, RR_TOP + 0.165, z); root.add(flame);
+    const halo = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.5), add('rgba(255,190,110,0.9)', 'rgba(255,140,60,0)')); halo.position.set(x, RR_TOP + 0.19, z); halo.rotation.y = a; root.add(halo);
+    const smoke = new THREE.Sprite(new THREE.SpriteMaterial({ map: wispT, transparent: true, opacity: 0, depthWrite: false, fog: false })); smoke.position.set(x, RR_TOP + 0.2, z); smoke.visible = false; root.add(smoke);
+    RR.candles.push({ flame, halo, smoke, lit: false, wisp: null });
   }
   // the scoreboard: four faces, hanging over the lamp
   RR.boardTex = rrTex(1024, 640);
   for (let i = 0; i < 4; i++) { const f = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 1.625), new THREE.MeshBasicMaterial({ map: RR.boardTex, fog: false })); const a = i * Math.PI / 2; f.position.set(Math.sin(a) * 1.31, 5.75, Math.cos(a) * 1.31); f.rotation.y = a; root.add(f); }
-  box(2.62, 1.66, 2.62, 0, 5.75, 0, plain(0x0b0b0e), false); box(2.7, 0.06, 2.7, 0, 6.6, 0, GOLD, false); box(2.7, 0.06, 2.7, 0, 4.9, 0, GOLD, false);
+  box(2.62, 1.66, 2.62, 0, 5.75, 0, plain(0x1a120b), false); box(2.7, 0.06, 2.7, 0, 6.6, 0, plain(0x2a1c10), false); box(2.7, 0.06, 2.7, 0, 4.9, 0, plain(0x2a1c10), false);
   // the revolver: barrel along +z (so lookAt aims it)
-  const gun = RR.gun = new THREE.Group(), steel = plain(0x3b3f48), dark = plain(0x16171b), grip = plain(0x5a2e16);
+  const gun = RR.gun = new THREE.Group(), steel = plain(0x2c313a), dark = plain(0x121316), grip = mat(planks, 0.5, 0.5);
   const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.34, 14), steel); barrel.rotation.x = Math.PI / 2; barrel.position.set(0, 0.05, 0.2); gun.add(barrel);
   const rib = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.025, 0.32), steel); rib.position.set(0, 0.085, 0.2); gun.add(rib);
   const drum = RR.drum = new THREE.Group(); drum.position.set(0, 0.03, 0.0);
@@ -9637,20 +9663,31 @@ function buildRoulette() {
   RR.flash2 = RR.flash.clone(); RR.flash2.rotation.y = Math.PI / 2; gun.add(RR.flash2);
   gun.scale.setScalar(1.7); gun.position.set(0, RR_TOP + 0.08, 0); root.add(gun);
   // signs: the name in red neon, the rules, the door back to the theater, and a SIT / LEAVE panel by it
-  const name = theaterSign('RUSSIAN ROULETTE', 'LAST GORILLA STANDING WINS', 7, '#ff3b4a'); name.position.set(0, 4.6, -8.27); root.add(name);
-  const rules = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 3.4), new THREE.MeshBasicMaterial({ map: lavaCanvasTex(680, 680, (g, w, h) => {
-    g.fillStyle = '#0d0709'; g.fillRect(0, 0, w, h); g.strokeStyle = '#d6a64a'; g.lineWidth = 8; g.strokeRect(6, 6, w - 12, h - 12);
-    g.fillStyle = '#ff5a66'; g.font = '900 44px sans-serif'; g.textAlign = 'center'; g.fillText('HOW TO PLAY', w / 2, 60);
-    g.fillStyle = '#f1e6d0'; g.font = 'bold 24px sans-serif'; g.textAlign = 'left';
+  const name = new THREE.Mesh(new THREE.PlaneGeometry(6, 1.4), new THREE.MeshMatcapMaterial({ matcap, map: lavaCanvasTex(1200, 280, (g, w, h) => {   // a carved, gilded sign
+    const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, '#2a1a0e'); gr.addColorStop(1, '#1a0f07'); g.fillStyle = gr; g.fillRect(0, 0, w, h);
+    g.strokeStyle = '#9c7a3e'; g.lineWidth = 10; g.strokeRect(10, 10, w - 20, h - 20);
+    g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = 'bold 120px Georgia, serif'; g.fillStyle = '#0a0603'; g.fillText('The Roulette Room', w / 2 + 3, 128 + 3);
+    const gl = g.createLinearGradient(0, 70, 0, 190); gl.addColorStop(0, '#f0d898'); gl.addColorStop(0.5, '#b8904a'); gl.addColorStop(1, '#e0c080'); g.fillStyle = gl; g.fillText('The Roulette Room', w / 2, 128);
+    g.font = 'italic 40px Georgia, serif'; g.fillStyle = '#b8a07a'; g.fillText('last one standing wins', w / 2, 228);
+  }) })); name.position.set(0, 4.7, -8.27); root.add(name);
+
+  const rules = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 3.4), new THREE.MeshMatcapMaterial({ matcap, map: lavaCanvasTex(680, 680, (g, w, h) => {   // a framed parchment card
+    const pg = g.createRadialGradient(w / 2, h / 2, 100, w / 2, h / 2, 480); pg.addColorStop(0, '#e8dcbc'); pg.addColorStop(1, '#b8a47a'); g.fillStyle = pg; g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 4000; i++) { g.fillStyle = `rgba(90,60,20,${Math.random() * 0.06})`; g.fillRect(Math.random() * w, Math.random() * h, 2, 2); }
+    g.strokeStyle = '#3a2614'; g.lineWidth = 14; g.strokeRect(7, 7, w - 14, h - 14); g.strokeStyle = '#9c7a3e'; g.lineWidth = 3; g.strokeRect(22, 22, w - 44, h - 44);
+    g.fillStyle = '#3a1a10'; g.font = 'bold 42px Georgia, serif'; g.textAlign = 'center'; g.fillText('House Rules', w / 2, 66);
+    g.fillStyle = '#2a1c10'; g.font = 'italic 22px Georgia, serif'; g.textAlign = 'left';
     ['UP TO 8. STARTS 20 S AFTER THE 2ND SITS DOWN.', 'ONE REVOLVER: 6 CHAMBERS, 1 BULLET.', 'YOUR TURN (15 S): USE ITEMS, THEN', '  • SHOOT YOURSELF: A CLICK = 1 STAR', '  • OR SPEND 1 STAR TO SHOOT SOMEONE', 'BANG = OUT. RELOAD, SPIN, +1 ITEM EACH.', 'TOO SLOW? IT GOES OFF AT YOU.', 'LAST ONE STANDING WINS 500 BOLTS!']
       .forEach((l, i) => g.fillText(l, 34, 112 + i * 40));
-    g.fillStyle = '#ffd45a'; g.font = '900 30px sans-serif'; g.textAlign = 'center'; g.fillText('ITEMS', w / 2, 448);
-    Object.entries(RR_ITEM).forEach(([k, v], i) => { const x = 34 + (i % 2) * 316, y = 470 + Math.floor(i / 2) * 64; rrIcon(g, k, x + 26, y + 26, 46, v.col); g.textAlign = 'left'; g.fillStyle = v.col; g.font = '900 20px sans-serif'; g.fillText(v.name, x + 58, y + 16); g.fillStyle = '#d8cbb0'; g.font = 'bold 14px sans-serif'; g.fillText(v.tip, x + 58, y + 40); });
+    g.fillStyle = '#3a1a10'; g.font = 'bold 30px Georgia, serif'; g.textAlign = 'center'; g.fillText('Items', w / 2, 448);
+    Object.entries(RR_ITEM).forEach(([k, v], i) => { const x = 34 + (i % 2) * 316, y = 470 + Math.floor(i / 2) * 64; rrIcon(g, k, x + 26, y + 26, 44, '#4a3420'); g.textAlign = 'left'; g.fillStyle = '#3a1a10'; g.font = 'bold 19px Georgia, serif'; g.fillText(v.name.charAt(0) + v.name.slice(1).toLowerCase(), x + 58, y + 16); g.fillStyle = '#4a3828'; g.font = 'italic 13px Georgia, serif'; g.fillText(v.tip.toLowerCase(), x + 58, y + 40); });
   }), fog: false }));
   rules.position.set(-8.27, 3.7, 0); rules.rotation.y = Math.PI / 2; root.add(rules);
   box(1.6, 2.6, 0.1, 0, 1.3, 8.25, mat(planks, 1, 2), false); box(1.8, 0.08, 0.14, 0, 2.64, 8.25, GOLD, false);
-  const exit = theaterSign('EXIT', 'TAP: BACK TO THE MOVIE THEATER', 2.4, '#4aff7a'); exit.position.set(0, 3.25, 8.27); exit.rotation.y = Math.PI; root.add(exit);
-  theaterTap(exit, 2.4, 2.4 * 300 / 1024, () => rrExit());
+  const exit = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 0.42), new THREE.MeshBasicMaterial({ map: lavaCanvasTex(400, 140, (g, w, h) => { g.fillStyle = '#0e2a18'; g.fillRect(0, 0, w, h); g.strokeStyle = '#2a4a32'; g.lineWidth = 6; g.strokeRect(3, 3, w - 6, h - 6); g.fillStyle = '#9ad8a8'; g.font = 'bold 66px Georgia, serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('EXIT', w / 2, 60); g.font = 'italic 20px Georgia, serif'; g.fillStyle = '#7ab088'; g.fillText('tap: back to the theater', w / 2, 112); }), fog: false }));
+  exit.position.set(0, 2.95, 8.27); exit.rotation.y = Math.PI; root.add(exit);
+  theaterTap(exit, 1.2, 0.42, () => rrExit());
+
   RR.sitTex = rrTex(512, 256);
   const sit = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 0.6), new THREE.MeshBasicMaterial({ map: RR.sitTex, fog: false })); sit.position.set(2.3, 1.5, 8.27); sit.rotation.y = Math.PI; root.add(sit);
   box(1.32, 0.72, 0.04, 2.3, 1.5, 8.29, GOLD, false);
@@ -9669,80 +9706,96 @@ function buildRoulette() {
   colCells.set('roulette:room', RR.col = lavaCol(coll));
   return root;
 }
+const RR_SERIF = 'Georgia, "Times New Roman", serif', RR_INK = '#efe4c8', RR_BRASS = '#b08a48', RR_DIM = '#8a7c66', RR_RED = '#b8504a', RR_AMBER = '#e2bc72';
+function rrWoodBg(g, W, H) {   // dark walnut with a brass edge (the boards)
+  const gr = g.createLinearGradient(0, 0, 0, H); gr.addColorStop(0, '#20170f'); gr.addColorStop(1, '#130d08'); g.fillStyle = gr; g.fillRect(0, 0, W, H);
+  for (let i = 0; i < 60; i++) { g.strokeStyle = `rgba(${Math.random() < 0.5 ? '80,55,30' : '0,0,0'},0.18)`; g.lineWidth = 1 + Math.random() * 2; const y = Math.random() * H; g.beginPath(); g.moveTo(0, y); g.bezierCurveTo(W * 0.3, y + 8 * Math.random() - 4, W * 0.7, y + 8 * Math.random() - 4, W, y); g.stroke(); }
+  g.strokeStyle = RR_BRASS; g.lineWidth = 8; g.strokeRect(8, 8, W - 16, H - 16); g.strokeStyle = 'rgba(176,138,72,0.4)'; g.lineWidth = 2; g.strokeRect(22, 22, W - 44, H - 44);
+}
 function rrDrawBoard() {
   const g = RR.boardTex.image.getContext('2d'), W = 1024, H = 640, S = RR.st, ps = (S.players || []).slice().sort((a, b) => a[2] - b[2]);
-  g.fillStyle = '#0b0709'; g.fillRect(0, 0, W, H); g.strokeStyle = '#d6a64a'; g.lineWidth = 10; g.strokeRect(5, 5, W - 10, H - 10);
-  g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#ff4a58'; g.shadowColor = '#ff2a3a'; g.shadowBlur = 20; g.font = '900 64px sans-serif'; g.fillText('RUSSIAN ROULETTE', W / 2, 62); g.shadowBlur = 0;
-  let line = '', sub = '', col = '#ffffff';
-  if (S.phase === 'lobby') { line = ps.length ? 'WAITING FOR PLAYERS (' + ps.length + ' / 8)' : 'NOBODY AT THE TABLE'; sub = 'NEEDS 2 TO START · TAP SIT AT THE TABLE BY THE DOOR'; }
-  else if (S.phase === 'countdown') { line = 'STARTING IN ' + rrLeft(S.startsLeft); sub = ps.length + ' / 8 AT THE TABLE · MORE CAN STILL SIT DOWN'; col = '#ffd45a'; }
+  rrWoodBg(g, W, H); g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillStyle = RR_INK; g.font = 'bold 58px ' + RR_SERIF; g.fillText('Russian Roulette', W / 2, 66);
+  let line = '', sub = '', col = RR_INK;
+  if (S.phase === 'lobby') { line = ps.length ? 'Waiting for players (' + ps.length + ' / 8)' : 'Nobody at the table'; sub = 'Two to start · tap the brass plate by the door to sit'; }
+  else if (S.phase === 'countdown') { line = 'Starting in ' + rrLeft(S.startsLeft); sub = ps.length + ' of 8 at the table · more may still sit down'; col = RR_AMBER; }
   else if (S.phase === 'play') {
     const t = rrBy(S.turn), L = S.last;
-    if (S.intro) { line = 'SPINNING TO PICK WHO GOES FIRST...'; col = '#ffd45a'; }
-    else if (S.turn && t) { line = (t[0] === myId ? 'YOUR' : t[1].toUpperCase() + "'S") + ' TURN · ' + rrLeft(S.turnLeft) + 's'; col = t[0] === myId ? '#5aff9a' : '#ffffff'; }
-    else if (L) { const a = rrBy(L.by), b = rrBy(L.target); line = L.bang ? 'BANG! ' + (b ? b[1].toUpperCase() : '?') + ' IS OUT' : '*CLICK* ' + (b ? b[1].toUpperCase() : '') + ' IS SAFE'; col = L.bang ? '#ff4a58' : '#9fdcff'; }
-    sub = 'PULL ' + ((S.pulls || 0) + 1) + ' OF 6 SINCE THE SPIN · ODDS 1 IN ' + Math.max(1, 6 - (S.pulls || 0));
-  } else if (S.phase === 'over') { const w = rrBy(S.winner); line = w ? (w[0] === myId ? 'YOU WIN!' : w[1].toUpperCase() + ' WINS!') : 'NOBODY WINS'; sub = '+' + (S.prize || 500) + ' BOLTS · NEXT GAME SOON'; col = '#ffd45a'; }
-  g.fillStyle = col; g.font = '900 50px sans-serif'; g.fillText(line, W / 2, 140); g.fillStyle = '#b9a98c'; g.font = 'bold 24px sans-serif'; g.fillText(sub, W / 2, 186);
-  if (S.phase === 'play') for (let k = 0; k < 6; k++) {   // the cylinder: spent chambers grey, the rest could be it
+    if (S.intro) { line = 'The gun spins…'; col = RR_AMBER; }
+    else if (S.turn && t) { line = (t[0] === myId ? 'Your' : t[1] + "'s") + ' turn · ' + rrLeft(S.turnLeft) + 's'; col = t[0] === myId ? RR_AMBER : RR_INK; }
+    else if (L) { const b = rrBy(L.target); line = L.bang ? (L.saved ? 'Bang. The shield held.' : 'Bang. ' + (b ? b[1] : '?') + ' is out.') : 'Click. ' + (b ? b[1] : '') + ' lives.'; col = L.bang && !L.saved ? RR_RED : '#c8d0d0'; }
+    sub = 'Pull ' + ((S.pulls || 0) + 1) + ' since the spin · odds one in ' + Math.max(1, 6 - (S.pulls || 0));
+  } else if (S.phase === 'over') { const w = rrBy(S.winner); line = w ? (w[0] === myId ? 'You win.' : w[1] + ' wins.') : 'Nobody wins.'; sub = (S.prize || 500) + ' bolts to the winner · next game soon'; col = RR_AMBER; }
+  g.fillStyle = col; g.font = 'italic bold 46px ' + RR_SERIF; g.fillText(line, W / 2, 140); g.fillStyle = RR_DIM; g.font = 'italic 24px ' + RR_SERIF; g.fillText(sub, W / 2, 186);
+  if (S.phase === 'play') for (let k = 0; k < 6; k++) {   // the cylinder: spent chambers dark, the rest could be it
     const x = W / 2 - 125 + k * 50, y = 222, spent = k < (S.pulls || 0);
-    g.beginPath(); g.arc(x, y, 16, 0, 7); g.fillStyle = spent ? '#2a2428' : '#ffd45a'; g.fill(); g.strokeStyle = spent ? '#4a4046' : '#fff1b0'; g.lineWidth = 3; g.stroke();
-    if (spent) { g.strokeStyle = '#6a5a60'; g.beginPath(); g.moveTo(x - 8, y - 8); g.lineTo(x + 8, y + 8); g.stroke(); } else { g.fillStyle = '#7a5a1a'; g.font = '900 18px sans-serif'; g.fillText('?', x, y + 1); }
+    g.beginPath(); g.arc(x, y, 15, 0, 7); g.fillStyle = spent ? '#16110c' : '#8a6c3a'; g.fill(); g.strokeStyle = spent ? '#3a3028' : '#d4b070'; g.lineWidth = 3; g.stroke();
+    if (!spent) { g.beginPath(); g.arc(x, y, 6, 0, 7); g.fillStyle = '#3a2c18'; g.fill(); }
   }
   for (let i = 0; i < 8; i++) {
     const p = ps.find(q => q[2] === i), x = 40 + (i % 2) * 482, y = 252 + Math.floor(i / 2) * 90;
-    g.fillStyle = p ? (p[0] === S.turn ? '#14402a' : '#1a1216') : '#100c0e'; g.beginPath(); g.roundRect(x, y, 462, 80, 12); g.fill();
-    g.textAlign = 'left'; g.fillStyle = '#d6a64a'; g.font = '900 34px sans-serif'; g.fillText(String(i + 1), x + 18, y + 42);
-    if (!p) { g.fillStyle = '#4c4046'; g.font = 'bold 28px sans-serif'; g.fillText('EMPTY', x + 70, y + 42); continue; }
+    g.fillStyle = p && p[0] === S.turn ? 'rgba(120,90,40,0.35)' : 'rgba(0,0,0,0.25)'; g.fillRect(x, y, 462, 80); g.strokeStyle = 'rgba(176,138,72,0.35)'; g.lineWidth = 2; g.strokeRect(x, y, 462, 80);
+    g.textAlign = 'left'; g.fillStyle = RR_BRASS; g.font = 'bold 32px ' + RR_SERIF; g.fillText(['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII'][i], x + 14, y + 42);
+    if (!p) { g.fillStyle = '#4a4034'; g.font = 'italic 26px ' + RR_SERIF; g.fillText('empty', x + 86, y + 42); continue; }
     const out = S.phase !== 'lobby' && S.phase !== 'countdown' && !p[3];
-    g.fillStyle = out ? '#6a5a60' : p[0] === myId ? '#5aff9a' : '#ffffff'; g.font = 'bold 32px sans-serif'; let n = p[1].toUpperCase(); while (g.measureText(n).width > 175 && n.length > 2) n = n.slice(0, -1); g.fillText(n, x + 66, y + 42);
-    if (out) { g.strokeStyle = '#ff4a58'; g.lineWidth = 4; g.beginPath(); g.moveTo(x + 66, y + 42); g.lineTo(x + 70 + g.measureText(n).width + 4, y + 42); g.stroke(); g.fillStyle = '#ff4a58'; g.textAlign = 'right'; g.font = '900 30px sans-serif'; g.fillText('OUT', x + 446, y + 42); }
+    g.fillStyle = out ? '#5a5046' : RR_INK; g.font = 'bold 30px ' + RR_SERIF; let n = p[1]; while (g.measureText(n).width > 165 && n.length > 2) n = n.slice(0, -1); g.fillText(n, x + 86, y + 42);
+    if (out) { g.strokeStyle = RR_RED; g.lineWidth = 3; g.beginPath(); g.moveTo(x + 82, y + 44); g.lineTo(x + 90 + g.measureText(n).width, y + 44); g.stroke(); g.fillStyle = RR_RED; g.textAlign = 'right'; g.font = 'italic bold 26px ' + RR_SERIF; g.fillText('out', x + 446, y + 42); }
     else {
-      g.textAlign = 'right'; g.fillStyle = '#ffd45a'; g.font = '900 26px sans-serif'; g.fillText(p[4] ? '★' + p[4] : '', x + 450, y + 42);
+      g.textAlign = 'right'; g.fillStyle = '#d8b46a'; g.font = 'bold 26px ' + RR_SERIF; g.fillText(p[4] ? '★' + p[4] : '', x + 450, y + 42);
       const icons = [...(p[6] ? ['shield'] : []), ...(p[5] || [])].slice(0, 5);
-      icons.forEach((it, k) => rrIcon(g, it, x + 262 + k * 28, y + 42, 26, k === 0 && p[6] ? '#9fd0ff' : RR_ITEM[it].col));
+      icons.forEach((it, k) => rrIcon(g, it, x + 270 + k * 27, y + 42, 25, RR_ITEM[it].col));
     }
   }
-  if ((S.waiting || []).length) { g.textAlign = 'center'; g.fillStyle = '#8a7c88'; g.font = 'bold 22px sans-serif'; g.fillText((S.waiting.length) + ' WAITING FOR THE NEXT GAME', W / 2, 622); }
+  if ((S.waiting || []).length) { g.textAlign = 'center'; g.fillStyle = RR_DIM; g.font = 'italic 22px ' + RR_SERIF; g.fillText(S.waiting.length + ' waiting for the next game', W / 2, 622); }
   RR.boardTex.needsUpdate = true;
 }
 function rrDrawHall() {
   const g = RR.hallTex.image.getContext('2d'), W = 1024, H = 640, S = RR.st;
-  g.fillStyle = '#0b0709'; g.fillRect(0, 0, W, H); g.strokeStyle = '#d6a64a'; g.lineWidth = 10; g.strokeRect(5, 5, W - 10, H - 10);
-  g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#ffd45a'; g.shadowColor = '#ffb020'; g.shadowBlur = 18; g.font = '900 54px sans-serif'; g.fillText('♛ HALL OF FAME', W / 2, 56); g.shadowBlur = 0;
+  rrWoodBg(g, W, H); g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillStyle = '#d8b46a'; g.font = 'bold 56px ' + RR_SERIF; g.fillText('Hall of Fame', W / 2, 62);
   const hall = S.hall || [];
-  if (!hall.length) { g.fillStyle = '#6a5c64'; g.font = 'bold 28px sans-serif'; g.fillText('NO WINNERS YET: BE THE FIRST', W / 2, 160); }
-  hall.forEach(([n, w], i) => { const y = 112 + i * 42; g.textAlign = 'left'; g.fillStyle = i === 0 ? '#ffd45a' : i === 1 ? '#d8d8e0' : i === 2 ? '#d89a5a' : '#b9a98c'; g.font = '900 30px sans-serif'; g.fillText((i + 1) + '. ' + String(n).toUpperCase().slice(0, 18), 120, y); g.textAlign = 'right'; g.fillText(w + (w === 1 ? ' WIN' : ' WINS'), W - 120, y); });
-  g.strokeStyle = '#3a2a20'; g.lineWidth = 3; g.beginPath(); g.moveTo(60, 372); g.lineTo(W - 60, 372); g.stroke();
-  g.textAlign = 'center'; g.fillStyle = '#ff5a66'; g.font = '900 32px sans-serif'; g.fillText('LATELY', W / 2, 400);
-  (S.feed || []).slice(-5).reverse().forEach((f, i) => { g.fillStyle = i ? '#9a8c90' : '#f1e6d0'; g.font = (i ? 'bold 22px' : '900 25px') + ' sans-serif'; let t = String(f); while (g.measureText(t).width > W - 100 && t.length > 4) t = t.slice(0, -1); g.fillText(t, W / 2, 442 + i * 38); });
+  if (!hall.length) { g.fillStyle = RR_DIM; g.font = 'italic 28px ' + RR_SERIF; g.fillText('No winners yet.', W / 2, 170); }
+  hall.forEach(([n, w], i) => {   // a brass plate each
+    const y = 118 + i * 42; g.fillStyle = 'rgba(176,138,72,' + (i === 0 ? 0.3 : 0.14) + ')'; g.fillRect(110, y - 18, W - 220, 36);
+    g.textAlign = 'left'; g.fillStyle = i === 0 ? '#e8cf8a' : RR_INK; g.font = 'bold 28px ' + RR_SERIF; g.fillText((i + 1) + '.  ' + String(n).slice(0, 20), 130, y + 1);
+    g.textAlign = 'right'; g.font = 'italic 26px ' + RR_SERIF; g.fillText(w + (w === 1 ? ' win' : ' wins'), W - 130, y + 1);
+  });
+  g.strokeStyle = 'rgba(176,138,72,0.5)'; g.lineWidth = 2; g.beginPath(); g.moveTo(90, 378); g.lineTo(W - 90, 378); g.stroke();
+  g.textAlign = 'center'; g.fillStyle = '#d8b46a'; g.font = 'bold 30px ' + RR_SERIF; g.fillText('Lately', W / 2, 408);
+  (S.feed || []).slice(-5).reverse().forEach((f, i) => { g.fillStyle = i ? RR_DIM : RR_INK; g.font = (i ? 'italic 21px ' : 'italic bold 24px ') + RR_SERIF; let t = String(f).toLowerCase().replace(/(^|[.!:] )([a-z])/g, (m, a, b) => a + b.toUpperCase()); while (g.measureText(t).width > W - 120 && t.length > 4) t = t.slice(0, -1); g.fillText(t, W / 2, 448 + i * 36); });
   RR.hallTex.needsUpdate = true;
 }
 function rrDrawTag(i) {
   const T = RR.tags[i], S = RR.st, p = (S.players || []).find(q => q[2] === i), live = S.phase === 'play' || S.phase === 'over';
-  const out = p && live && !p[3], turn = p && S.turn === p[0], key = p ? [p[1], p[4], out, turn, S.winner === p[0], (p[5] || []).join(), p[6], p[7], p[8]].join('|') : '';
-  RR.rings[i].material.color.setHex(!p ? 0x3a3020 : out ? 0xff3344 : turn ? 0x3dff8a : S.winner === p[0] ? 0xffd45a : 0xd6a64a);
-  RR.rings[i].material.opacity = turn ? 0.7 + 0.3 * Math.sin(clock.t * 6) : 0.85;
+  const out = p && live && !p[3], turn = p && S.turn === p[0], win = p && S.winner === p[0], key = p ? [p[1], p[4], out, turn, win, (p[5] || []).join(), p[6], p[7], p[8]].join('|') : '';
+  RR.rings[i].material.color.setHex(!p ? 0x2a2218 : out ? 0x2a1614 : turn ? 0xc8a060 : win ? 0xd8b870 : 0x6a5232);
+  // the candle at their place: lit while they're in, snuffed (with a wisp of smoke) when they're out
+  const C = RR.candles[i], lit = !!p && !out;
+  if (C.lit && !lit && p && live) C.wisp = 0; C.lit = lit; C.flame.visible = C.halo.visible = lit;
+  if (lit) { const f = 0.85 + 0.15 * Math.sin(clock.t * 13 + i * 2) * Math.sin(clock.t * 7.3 + i); C.flame.scale.set(1, f, 1); C.halo.material.opacity = 0.22 * f; }
+  if (C.wisp != null) { C.wisp += 1 / 60; C.smoke.visible = true; C.smoke.position.y = RR_TOP + 0.2 + C.wisp * 0.25; C.smoke.material.opacity = Math.max(0, 0.45 * (1 - C.wisp / 2.5)); C.smoke.scale.setScalar(0.08 + C.wisp * 0.12); if (C.wisp > 2.5) { C.wisp = null; C.smoke.visible = false; } }
   if (key === T.key) return; T.key = key; T.tag.visible = !!p; if (!p) return;
   const g = T.t.image.getContext('2d'); g.clearRect(0, 0, 512, 256);
-  g.fillStyle = out ? 'rgba(60,8,14,0.85)' : turn ? 'rgba(10,60,30,0.9)' : 'rgba(12,8,10,0.85)'; g.beginPath(); g.roundRect(8, 8, 496, 176, 30); g.fill();
+  g.fillStyle = out ? 'rgba(14,10,8,0.6)' : 'rgba(18,13,9,0.78)'; g.fillRect(16, 16, 480, 160);
+  g.strokeStyle = turn ? RR_AMBER : out ? '#4a3a30' : 'rgba(176,138,72,0.7)'; g.lineWidth = turn ? 5 : 3; g.strokeRect(16, 16, 480, 160);
+  g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = out ? '#6a5e52' : RR_INK; g.font = 'bold 50px ' + RR_SERIF; let n = p[1]; while (g.measureText(n).width > 450 && n.length > 2) n = n.slice(0, -1); g.fillText(n, 256, 74);
+  g.font = 'italic bold 36px ' + RR_SERIF; g.fillStyle = out ? RR_RED : win ? '#e8cf8a' : turn ? RR_AMBER : '#d8b46a';
+  g.fillText(out ? 'out' : win ? 'the winner' : turn ? 'to shoot' + (p[4] ? '   ★' + p[4] : '') : p[4] ? '★ ' + p[4] : (p[0] === myId ? 'you' : ''), 256, 136);
   if (!out && ((p[5] || []).length || p[6] || p[7] || p[8])) {   // what they hold (everyone can see it), and what's on them
-    const icons = [...(p[5] || []).map(it => [it, RR_ITEM[it].col, false]), ...(p[6] ? [['shield', '#5aa8ff', true]] : []), ...(p[7] ? [['free', '#ff8a4a', true]] : []), ...(p[8] ? [['cuffs', '#ff5a66', true]] : [])];
-    const w = icons.length * 58 + 12; g.fillStyle = 'rgba(12,8,10,0.85)'; g.beginPath(); g.roundRect(256 - w / 2, 192, w, 60, 18); g.fill();
-    icons.forEach(([it, c, on], k) => { const x = 256 - w / 2 + 35 + k * 58; if (on) { g.strokeStyle = c; g.lineWidth = 4; g.beginPath(); g.arc(x, 222, 25, 0, 7); g.stroke(); } rrIcon(g, it, x, 222, 44, c); });
+    const icons = [...(p[5] || []).map(it => [it, RR_ITEM[it].col, false]), ...(p[6] ? [['shield', '#9ab8d8', true]] : []), ...(p[7] ? [['free', '#d89a6a', true]] : []), ...(p[8] ? [['cuffs', '#c86a5a', true]] : [])];
+    const w = icons.length * 56 + 12; g.fillStyle = 'rgba(18,13,9,0.78)'; g.fillRect(256 - w / 2, 190, w, 60);
+    icons.forEach(([it, c, on], k) => { const x = 256 - w / 2 + 34 + k * 56; if (on) { g.strokeStyle = c; g.lineWidth = 3; g.beginPath(); g.arc(x, 220, 24, 0, 7); g.stroke(); } rrIcon(g, it, x, 220, 42, c); });
   }
-  g.strokeStyle = out ? '#ff4a58' : turn ? '#5aff9a' : '#d6a64a'; g.lineWidth = 6; g.stroke();
-  g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = out ? '#ff8a94' : '#ffffff'; g.font = '900 54px sans-serif'; let n = p[1].toUpperCase(); while (g.measureText(n).width > 460 && n.length > 2) n = n.slice(0, -1); g.fillText(n, 256, 72);
-  g.font = '900 40px sans-serif'; g.fillStyle = out ? '#ff4a58' : S.winner === p[0] ? '#ffd45a' : turn ? '#5aff9a' : '#ffd45a';
-  g.fillText(out ? '✖ OUT' : S.winner === p[0] ? '♛ WINNER' : turn ? '▶ TURN' + (p[4] ? '  ★ ' + p[4] : '') : p[4] ? '★ ' + p[4] : (p[0] === myId ? 'YOU' : ''), 256, 140);
   T.t.needsUpdate = true;
 }
 function rrDrawSit() {
   const S = RR.st, me = rrMe(), wait = (S.waiting || []).includes(myId), key = [!!me, wait, S.phase, (S.players || []).length].join('|');
   if (key === RR.sitKey) return; RR.sitKey = key;
-  const g = RR.sitTex.image.getContext('2d'); g.fillStyle = me || wait ? '#3a0e16' : '#0f3a22'; g.fillRect(0, 0, 512, 256); g.strokeStyle = me || wait ? '#ff4a58' : '#5aff9a'; g.lineWidth = 12; g.strokeRect(6, 6, 500, 244);
-  g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#ffffff'; g.font = '900 52px sans-serif'; g.fillText(me ? 'LEAVE THE TABLE' : wait ? 'STOP WAITING' : 'SIT AT THE TABLE', 256, 100);
-  g.font = 'bold 28px sans-serif'; g.fillStyle = '#d8cbb0'; g.fillText(me ? 'YOU\'RE PLAYING' : wait ? 'YOU\'RE IN THE NEXT GAME' : ((S.players || []).length) + ' / 8 SEATED · TAP TO PLAY', 256, 186);
+  const g = RR.sitTex.image.getContext('2d'), gr = g.createLinearGradient(0, 0, 512, 256); gr.addColorStop(0, '#c49a52'); gr.addColorStop(0.5, '#e2c486'); gr.addColorStop(1, '#a07a3a');
+  g.fillStyle = gr; g.fillRect(0, 0, 512, 256); g.strokeStyle = '#6a4e22'; g.lineWidth = 6; g.strokeRect(14, 14, 484, 228);   // an engraved brass plate
+  for (const [x, y] of [[34, 34], [478, 34], [34, 222], [478, 222]]) { g.fillStyle = '#7a5a28'; g.beginPath(); g.arc(x, y, 7, 0, 7); g.fill(); }
+  g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#2a1c0a'; g.font = 'bold 46px ' + RR_SERIF; g.fillText(me ? 'Leave the table' : wait ? 'Stop waiting' : 'Take a seat', 256, 104);
+  g.font = 'italic 26px ' + RR_SERIF; g.fillStyle = '#3e2a10'; g.fillText(me ? 'you are playing' : wait ? 'you are in the next game' : ((S.players || []).length) + ' of 8 seated · tap to play', 256, 172);
   RR.sitTex.needsUpdate = true;
 }
 function rrPanelSlots() {   // what each button on your panel does right now
@@ -9756,22 +9809,23 @@ function rrDrawPanel() {
   const S = RR.st, slots = RR.slots = rrPanelSlots(), me = rrMe(), left = rrLeft(S.turnLeft), items = (me && me[5]) || [], key = JSON.stringify([slots.map(s => [s.label, s.sub, s.ok]), left, me && me[4], items, me && me[6], me && me[7], RR.flashSlot, clock.t < RR.flashUntil]);
   if (key === RR.panelKey) return; RR.panelKey = key;
   const g = RR.panelTex.image.getContext('2d'); g.clearRect(0, 0, 640, 940);
-  g.fillStyle = 'rgba(8,6,8,0.94)'; g.beginPath(); g.roundRect(0, 0, 640, 940, 26); g.fill(); g.strokeStyle = '#5aff9a'; g.lineWidth = 8; g.stroke();
+  const gr = g.createLinearGradient(0, 0, 0, 940); gr.addColorStop(0, '#24190f'); gr.addColorStop(1, '#170f09'); g.fillStyle = gr; g.fillRect(0, 0, 640, 940);   // dark leather, brass edge
+  g.strokeStyle = RR_BRASS; g.lineWidth = 8; g.strokeRect(4, 4, 632, 932); g.strokeStyle = 'rgba(176,138,72,0.35)'; g.lineWidth = 2; g.strokeRect(18, 18, 604, 904);
+  g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = RR_AMBER; g.font = 'bold 42px ' + RR_SERIF; g.fillText('Your turn · ' + left + 's', 320, 50);
+  g.fillStyle = left <= 5 ? RR_RED : RR_BRASS; g.fillRect(40, 84, 560 * Math.max(0, Math.min(1, ((S.turnLeft || 0) / 1000 - (performance.now() - RR.stAt) / 1000) / 15)), 6);
   for (let k = 0; k < 4; k++) {   // your items
     const it = items[k], x = 24 + k * 150, lit = RR.flashSlot === 'i' + k && clock.t < RR.flashUntil, dis = it && ((it === 'shield' && me[6]) || (it === 'free' && me[7]));
-    g.fillStyle = lit ? '#5aff9a' : it ? '#16141c' : '#0d0b0e'; g.beginPath(); g.roundRect(x, 108, 142, 120, 14); g.fill(); g.strokeStyle = it ? (dis ? '#3a3036' : RR_ITEM[it].col) : '#241e22'; g.lineWidth = 4; g.stroke();
-    if (it) { rrIcon(g, it, x + 71, 152, 58, dis ? '#4a4046' : RR_ITEM[it].col); g.fillStyle = lit ? '#04140b' : dis ? '#5a4c54' : '#ffffff'; g.font = '900 17px sans-serif'; g.textAlign = 'center'; g.fillText(RR_ITEM[it].name, x + 71, 210); }
-    else { g.fillStyle = '#2e262a'; g.font = 'bold 16px sans-serif'; g.textAlign = 'center'; g.fillText('EMPTY', x + 71, 170); }
+    g.fillStyle = lit ? '#6a5028' : it ? '#2a1f14' : '#1a120b'; g.fillRect(x, 108, 142, 120); g.strokeStyle = it && !dis ? 'rgba(176,138,72,0.8)' : '#33281c'; g.lineWidth = 3; g.strokeRect(x, 108, 142, 120);
+    if (it) { rrIcon(g, it, x + 71, 152, 56, dis ? '#4a4036' : RR_ITEM[it].col); g.fillStyle = dis ? '#5a4c40' : RR_INK; g.font = 'bold 17px ' + RR_SERIF; g.fillText(RR_ITEM[it].name.charAt(0) + RR_ITEM[it].name.slice(1).toLowerCase(), x + 71, 210); }
+    else { g.fillStyle = '#3a2e22'; g.font = 'italic 17px ' + RR_SERIF; g.fillText('empty', x + 71, 168); }
   }
-  g.fillStyle = '#8a7c88'; g.font = 'bold 17px sans-serif'; g.textAlign = 'center'; g.fillText(items.length ? 'TAP AN ITEM TO USE IT (+4 S) · THEN SHOOT:' : 'NO ITEMS: YOU GET ONE AFTER EACH KNOCKOUT', 320, 252);
-  g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#5aff9a'; g.font = '900 46px sans-serif'; g.fillText('YOUR TURN · ' + left + 's', 320, 48);
-  g.fillStyle = left <= 5 ? '#ff4a58' : '#3dff8a'; g.fillRect(40, 86, 560 * Math.max(0, Math.min(1, ((S.turnLeft || 0) / 1000 - (performance.now() - RR.stAt) / 1000) / 15)), 10);
+  g.fillStyle = RR_DIM; g.font = 'italic 18px ' + RR_SERIF; g.fillText(items.length ? 'Tap an item to use it (+4 s), then choose:' : 'No items: one more comes after each knockout', 320, 252);
   slots.forEach((s, i) => {
     const y = 278 + i * 78, lit = RR.flashSlot === i && clock.t < RR.flashUntil;
-    g.fillStyle = lit ? '#5aff9a' : !s.ok ? '#1a1518' : i === 0 ? '#3a0e16' : '#14261c'; g.beginPath(); g.roundRect(24, y, 592, 70, 14); g.fill();
-    g.strokeStyle = !s.ok ? '#3a3036' : i === 0 ? '#ff4a58' : '#5aff9a'; g.lineWidth = 4; g.stroke();
-    g.fillStyle = lit ? '#04140b' : s.ok ? '#ffffff' : '#6a5c64'; g.font = '900 30px sans-serif'; let l = s.label; while (g.measureText(l).width > 560 && l.length > 4) l = l.slice(0, -1); g.fillText(l, 320, y + 26);
-    g.fillStyle = lit ? '#04140b' : s.ok ? '#ffd45a' : '#5a4c54'; g.font = 'bold 19px sans-serif'; g.fillText(s.sub, 320, y + 54);
+    g.fillStyle = lit ? '#6a5028' : !s.ok ? '#1c140d' : i === 0 ? '#3a1612' : '#2a2014'; g.fillRect(24, y, 592, 70);
+    g.strokeStyle = !s.ok ? '#33281c' : i === 0 ? '#8a3a30' : 'rgba(176,138,72,0.8)'; g.lineWidth = 3; g.strokeRect(24, y, 592, 70);
+    g.fillStyle = s.ok ? RR_INK : '#5a4c40'; g.font = 'bold 28px ' + RR_SERIF; let l = s.label.charAt(0) + s.label.slice(1).toLowerCase(); while (g.measureText(l).width > 560 && l.length > 4) l = l.slice(0, -1); g.fillText(l, 320, y + 26);
+    g.fillStyle = s.ok ? '#d8b46a' : '#4a3e32'; g.font = 'italic 18px ' + RR_SERIF; g.fillText(s.sub.toLowerCase().replace(/★/g, '★'), 320, y + 54);
   });
   RR.panelTex.needsUpdate = true;
 }
@@ -9884,7 +9938,7 @@ function rrSpotStep(sp, at, want, dt) {   // a ceiling spotlight sliding to a pl
   sp.on += ((want ? 1 : 0) - sp.on) * Math.min(1, dt * 5);
   if (at) sp.at.lerp(at.clone().sub(RR.O), sp.on < 0.05 ? 1 : Math.min(1, dt * 6));
   sp.m.position.set(sp.at.x, 3.5, sp.at.z);   // (straight down from the ceiling)
-  sp.m.material.opacity = 0.075 * sp.on; sp.pool.position.set(sp.at.x, 0.015, sp.at.z); sp.pool.material.opacity = 0.55 * sp.on;
+  sp.m.material.opacity = 0.045 * sp.on; sp.pool.position.set(sp.at.x, 0.015, sp.at.z); sp.pool.material.opacity = 0.3 * sp.on;
   sp.m.visible = sp.pool.visible = sp.on > 0.01;
 }
 function updateRoulette(dt) {
@@ -9899,13 +9953,13 @@ function updateRoulette(dt) {
     try { if (ModMenu.open) ModMenu.draw(); } catch { }
   }
   // your red flash (round your head, so it shows in VR too)
-  if (RR.hurtT > 0) { RR.hurtT = Math.max(0, RR.hurtT - dt * 0.8); RR.hurt.visible = true; RR.hurt.position.copy(head); RR.hurt.material.opacity = 0.6 * RR.hurtT; } else RR.hurt.visible = false;
+  if (RR.hurtT > 0) { RR.hurtT = Math.max(0, RR.hurtT - dt * 0.22); RR.hurt.visible = true; RR.hurt.position.copy(head); RR.hurt.material.opacity = 0.94 * Math.min(1, RR.hurtT * 1.4); } else RR.hurt.visible = false;
   if (!(RR.root.visible = near32(RR.O, 40))) return;
   const S = RR.st, key = [S.phase, JSON.stringify(S.players), S.turn, S.winner, S.pulls, (S.waiting || []).length, S.last && S.last.n, S.item && S.item.n, !!S.intro, Math.floor(performance.now() / 500)].join('|');
   if (key !== RR.shownKey) { RR.shownKey = key; rrDrawBoard(); rrDrawSit(); rrDrawHall(); }
   for (let i = 0; i < 8; i++) rrDrawTag(i);
   rrGunStep(dt);
-  RR.dust.rotation.y += dt * 0.03;
+  RR.dust.rotation.y += dt * 0.03; RR.haze.forEach((h, i) => { h.rotation.z += dt * (0.008 + i * 0.004) * (i % 2 ? -1 : 1); });
   // the lamp: a flicker while the gun's aimed, a flash on a bang
   const aiming = RR.anim && !RR.anim.fired && RR.anim.t > 0.6;
   RR.lampFlash = Math.max(0, (RR.lampFlash || 0) - dt * 3);
