@@ -9480,6 +9480,7 @@ function rrSound(kind) {   // made on the spot: a bang, a click, the cylinder sp
     else if (kind === 'cock') { noise(0.03, 1, 0.8, 2500, 'bandpass'); noise(0.03, 1, 0.7, 1500, 'bandpass', t + 0.09); }
     else if (kind === 'beat') { tone(70, 45, 0.16, 0.7); tone(70, 45, 0.14, 0.5, t + 0.2); }
     else if (kind === 'win') { [261.6, 329.6, 392, 523.3].forEach((f, i) => tone(f, f * 0.999, 2.4, 0.12, t + i * 0.06, 'sine')); tone(130.8, 130.7, 2.6, 0.12, t, 'triangle'); }
+    else if (kind === 'blast') { noise(1.8, 2.5, 2.4, 6000); noise(0.5, 1.5, 1.4, 12000, 'highpass'); tone(110, 28, 1.4, 1.8); tone(55, 25, 2.2, 1.2, t + 0.02, 'triangle'); tone(3700, 3600, 4.6, 0.09, t + 0.15, 'sine'); tone(5200, 5100, 3.8, 0.035, t + 0.2, 'sine'); }   // (a blinding blast, then ringing ears)
     else if (kind === 'out') { tone(4100, 3900, 3.5, 0.05, t + 0.2, 'sine'); tone(60, 40, 0.8, 0.5, t, 'sine'); noise(1.2, 3, 0.2, 300, 'lowpass', t + 0.05); }   // (ringing ears)
     else if (kind === 'shield') { tone(400, 1600, 0.35, 0.35, t, 'triangle'); tone(800, 2400, 0.3, 0.2, t + 0.05, 'sine'); }
     else if (kind === 'peek') { tone(1200, 1800, 0.12, 0.2, t, 'sine'); tone(1800, 1200, 0.12, 0.2, t + 0.13, 'sine'); }
@@ -9759,7 +9760,7 @@ function rrDrawBoard() {
     const t = rrBy(S.turn), L = S.last;
     if (S.intro) { line = 'The gun spins…'; col = RR_AMBER; }
     else if (S.turn && t) { line = (t[0] === myId ? 'Your' : t[1] + "'s") + ' turn · ' + rrLeft(S.turnLeft) + 's'; col = t[0] === myId ? RR_AMBER : RR_INK; }
-    else if (L) { const b = rrBy(L.target); line = L.bang ? (L.saved ? 'Bang. The shield held.' : 'Bang. ' + (b ? b[1] : '?') + ' is out.') : 'Click. ' + (b ? b[1] : '') + ' lives.'; col = L.bang && !L.saved ? RR_RED : '#c8d0d0'; }
+    else if (L) { const b = rrBy(L.target); line = L.bang ? (L.saved ? 'Bang. The shield held.' : 'Bang. ' + (b ? b[1] : '?') + ' is dead.') : 'Click. ' + (b ? b[1] : '') + ' lives.'; col = L.bang && !L.saved ? RR_RED : '#c8d0d0'; }
     sub = 'Pull ' + ((S.pulls || 0) + 1) + ' since the spin · odds one in ' + Math.max(1, 6 - (S.pulls || 0));
   } else if (S.phase === 'over') { const w = rrBy(S.winner); line = w ? (w[0] === myId ? 'You win.' : w[1] + ' wins.') : 'Nobody wins.'; sub = (S.prize || 500) + ' bolts to the winner · next game soon'; col = RR_AMBER; }
   g.fillStyle = col; g.font = 'italic bold 46px ' + RR_SERIF; g.fillText(line, W / 2, 140); g.fillStyle = RR_DIM; g.font = 'italic 24px ' + RR_SERIF; g.fillText(sub, W / 2, 186);
@@ -9988,6 +9989,43 @@ function rrCrater(ape, at, n, R, seed) {   // a small torn crater in the skin: a
 }
 function rrSite(ape, at, n) { const b = nearestBone(ape, at) || ape.head; b.updateMatrixWorld(true); return { bone: b, local: b.worldToLocal(at.clone()), n: n.clone().applyQuaternion(wq(b).invert()) }; }
 function rrSiteNow(s) { return { at: s.bone.localToWorld(s.local.clone()), n: s.n.clone().applyQuaternion(wq(s.bone)) }; }
+function rrWallSplat(G, from, d, seed) {   // what comes out the far side hits the wall behind: big splashes, spray round them, runs down
+  const R = seeded(seed), wall = n => Math.abs(n.y) < 0.5;
+  const onFace = (p, n) => { if (wall(n) && p.y - RR.O.y < 2.45) p.addScaledVector(n, 0.062); return p; };   // (below the rail, on the panelling in front of the wall)
+  for (let i = 0; i < 46; i++) {
+    const big = i < 14, w = big ? 0.32 : 0.75;
+    const dir = d.clone().add(new V3((R() - 0.5) * w, (R() - 0.5) * w * 0.8 + 0.04, (R() - 0.5) * w)).normalize();
+    const hit = raycast(from, dir, 14); if (!hit) continue;
+    const p = onFace(hit.point.clone(), hit.normal), size = i === 0 ? 1.0 : big ? 0.2 + R() * 0.5 : 0.04 + R() * 0.12;
+    splat(p, hit.normal, size, null, dir.clone().multiplyScalar(big ? 9 : 14));
+    if (big && wall(hit.normal) && G.wallRuns.length < 9) G.wallRuns.push({ p, n: hit.normal.clone(), left: 8 + Math.floor(R() * 14), next: clock.t + 0.4 + R(), size: 0.05 + R() * 0.06, off: p.y - RR.O.y < 2.45 });
+  }
+}
+function rrDeadFlash(name, me) {   // a bang: everyone in the room is blinded white for 4 seconds, and sees who's dead
+  if (!RR.white) {
+    RR.white = new THREE.Mesh(new THREE.SphereGeometry(0.3, 16, 12), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, side: THREE.BackSide, depthTest: false, depthWrite: false, fog: false }));
+    RR.white.renderOrder = 1000; RR.white.frustumCulled = false; RR.white.visible = false; scene.add(RR.white);
+    RR.deadTex = rrTex(1024, 512);
+    RR.dead = new THREE.Mesh(new THREE.PlaneGeometry(0.44, 0.22), new THREE.MeshBasicMaterial({ map: RR.deadTex, transparent: true, depthTest: false, depthWrite: false, fog: false }));
+    RR.dead.renderOrder = 1001; RR.dead.frustumCulled = false; RR.dead.visible = false; scene.add(RR.dead);
+  }
+  const c = RR.deadTex.image, g = c.getContext('2d'), W = c.width, H = c.height;
+  g.clearRect(0, 0, W, H); g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillStyle = '#7a0a0e'; g.font = 'bold 150px ' + RR_SERIF; g.fillText('BANG!', W / 2, 120);
+  const line = me ? 'YOU ARE DEAD' : String(name || '?').toUpperCase() + ' IS DEAD';
+  let fs = 110; g.font = 'bold ' + fs + 'px ' + RR_SERIF; while (g.measureText(line).width > W - 60 && fs > 40) { fs -= 6; g.font = 'bold ' + fs + 'px ' + RR_SERIF; }
+  g.fillStyle = '#1a0204'; g.fillText(line, W / 2, 300);
+  g.fillStyle = '#5a1a1c'; g.font = 'italic 44px ' + RR_SERIF; g.fillText(me ? 'stay and watch, or leave by the door' : 'one less at the table', W / 2, 420);
+  RR.deadTex.needsUpdate = true; RR.whiteT = 0;
+}
+function rrDeadFlashStep(dt) {   // all white for 4 s (the name on it), then it fades and you see the body
+  if (RR.whiteT == null || !RR.white) return;
+  RR.whiteT += dt; const t = RR.whiteT, a = t < 4 ? Math.min(1, t / 0.05) : Math.max(0, 1 - (t - 4) / 0.9);
+  if (a <= 0) { RR.whiteT = null; RR.white.visible = RR.dead.visible = false; return; }
+  const head = headWorld(), q = headWorldQ();
+  RR.white.visible = RR.dead.visible = true; RR.white.position.copy(head); RR.white.material.opacity = a;
+  RR.dead.position.copy(head).add(new V3(0, 0, -0.4).applyQuaternion(q)); RR.dead.quaternion.copy(q); RR.dead.material.opacity = t < 0.25 ? 0 : Math.min(1, (t - 0.25) * 4) * a;
+}
 function rrGoreShot(L, muzzle) {
   try {
     const ape = L.target === myId ? localApe : (remotes.get(L.target) || {}).ape; if (!ape || !ape.head || !ape.meshes) return;
@@ -10011,7 +10049,8 @@ function rrGoreShot(L, muzzle) {
     bloodChain(exit.p, outDir.clone().add(new V3(0, 0.25, 0)).normalize(), 28, 0, 4.6);
     bloodChain(hit.p, hit.n.clone().add(new V3(0, 0.2, 0)).normalize(), 16, 0, 2.4);
     meatBits(hit.p, toGun, 9, 2.8); meatBits(exit.p, outDir, 20, 4.4);
-    const G = { ape, id: L.target, t: 0, paintAt: 0, holes, craters, sites: [rrSite(ape, hit.p, hit.n), rrSite(ape, exit.p, exit.n)], runs: [], drips: [], s, dead: false };
+    const G = { ape, id: L.target, t: 0, paintAt: 0, holes, craters, sites: [rrSite(ape, hit.p, hit.n), rrSite(ape, exit.p, exit.n)], runs: [], drips: [], wallRuns: [], s, dead: false };
+    setTimeout(() => { try { if (!G.dead) rrWallSplat(G, exit.p.clone(), d.clone(), ((L.n | 0) + 3) * 104729); } catch (e) { console.warn('roulette wall', e); } }, 90);   // (it gets there a moment later)
     RR.gore.push(G); if (RR.gore.length > 4) rrGoreDrop(RR.gore[0]);
     // then it pumps out, a heartbeat at a time, onto the body, the table and the floor (pools spreading under it)
     G.sites.forEach((site, k) => bleedFrom(() => { if (G.dead || !G.ape.root.visible) return null; const w = rrSiteNow(site); return { at: w.at, dir: w.n.add(new V3(0, -0.45, 0)).normalize() }; }, k ? 20 : 26, { beat: 0.7, power: k ? 2.3 : 1.8, pool: true }));
@@ -10047,6 +10086,14 @@ function rrGoreStep(dt) {
     // from the bottom of each stream, drips onto whatever's under it
     for (const D of G.drips) { if (clock.t < D.next || G.t > 60) continue; D.next = clock.t + (0.08 + Math.random() * 0.15) * (1 + G.t / 12); const w = rrSiteNow(D.site);
       if (GORE.drops.length >= LIMITS.drops) GORE.drops.shift(); GORE.drops.push({ p: w.at, v: new V3(0, -0.15, 0), s: 0.011, t: 0, life: 4, c: bloodShade(0.35), sure: 0.05 + Math.random() * 0.06 }); }
+    for (const W of G.wallRuns) {
+      if (W.left <= 0 || clock.t < W.next) continue;
+      W.next = clock.t + 0.22 + Math.random() * 0.35 + (22 - W.left) * 0.02; W.left--;
+      W.p.y -= 0.03 + Math.random() * 0.035; W.p.addScaledVector(new V3(-W.n.z, 0, W.n.x), (Math.random() - 0.5) * 0.008);
+      if (W.p.y - RR.O.y < 0.05) { W.left = 0; continue; }
+      if (!W.off && W.p.y - RR.O.y < 2.45) { W.off = true; W.p.addScaledVector(W.n, 0.062); }
+      splat(W.p, W.n, W.size, null, new V3(0, -3, 0)); W.size *= 0.96;
+    }
     if (G.t > 35 || clock.t < G.paintAt) continue;
     G.paintAt = clock.t + 0.2;
     // the blood soaking out through the fur round each wound
@@ -10081,11 +10128,11 @@ function rrGunStep(dt) {
     if (A.t > 1.35 && !A.fired) {
       A.fired = true; const tg = rrBy(L.target), tn = tg ? (tg[0] === myId ? 'YOU' : tg[1].toUpperCase()) : '?';
       if (L.bang) {
-        rrSound('bang'); RR.flashUntil2 = clock.t + 0.09; RR.lampFlash = 1;
+        rrSound('bang'); if (!L.saved) { rrSound('blast'); rrDeadFlash(tg ? tg[1] : '?', L.target === myId); } RR.flashUntil2 = clock.t + 0.09; RR.lampFlash = 1;
         const muzzle = new V3(0, 0.05, 0.45).applyMatrix4(G.matrixWorld); rrSmoke(muzzle); if (!L.saved) rrGoreShot(L, muzzle);
         if (L.saved) { rrSound('shield'); RR.bubbleFx = { at: th.clone().add(new V3(0, -0.25, 0)), t: 0 }; Toast.show(2, 'BANG! ...SHIELDED!', tn === 'YOU' ? 'YOUR SHIELD SAVED YOU!' : tn + "'S SHIELD SAVED THEM", false); }
-        else if (L.target === myId) { RR.hurtT = 1; rrSound('out'); Toast.show(2, 'BANG!', 'YOU\'RE OUT. STAY AND WATCH, OR LEAVE BY THE DOOR', true); haptic(0, 1, 300); haptic(1, 1, 300); }
-        else { rrSound('gasp'); Toast.show(2, 'BANG!', tn + ' IS OUT', false); }
+        else if (L.target === myId) { Toast.show(2, 'BANG!', 'YOU\'RE DEAD. STAY AND WATCH, OR LEAVE BY THE DOOR', true); haptic(0, 1, 300); haptic(1, 1, 300); }
+        else { setTimeout(() => rrSound('gasp'), 4200); Toast.show(2, 'BANG!', tn + ' IS DEAD', false); }
       } else { rrSound('click'); RR.drum.rotation.z += Math.PI / 3; if (L.target === myId) Toast.show(1, '*CLICK*', self ? 'SAFE! +1 STAR' : 'SAFE! THEY MISSED YOU', false); }
     }
     if (A.fired && L.bang && clock.t < RR.flashUntil2) { RR.flash.visible = RR.flash2.visible = true; RR.flash.rotation.z = Math.random() * 6; }
@@ -10112,12 +10159,12 @@ function updateRoulette(dt) {
   if (inside !== RR.inside) {
     RR.inside = inside; rrAmbience(inside);
     if (inside && !RR.told) { RR.told = true; Toast.show(2, 'RUSSIAN ROULETTE', 'UP TO 8 PLAYERS · STARTS 20 S AFTER THE 2ND SITS DOWN', false); }
-    if (!inside) { RR.told = false; RR.intro = null; RR.anim = null; if (net.open && (rrMe() || (RR.st.waiting || []).includes(myId))) net.send({ t: 'rrLeave' }); }
+    if (!inside) { RR.told = false; RR.intro = null; RR.anim = null; if (RR.whiteT != null) RR.whiteT = 3.99; if (net.open && (rrMe() || (RR.st.waiting || []).includes(myId))) net.send({ t: 'rrLeave' }); }
     try { if (ModMenu.open) ModMenu.draw(); } catch { }
   }
   // your red flash (round your head, so it shows in VR too)
   if (RR.hurtT > 0) { RR.hurtT = Math.max(0, RR.hurtT - dt * 0.22); RR.hurt.visible = true; RR.hurt.position.copy(head); RR.hurt.material.opacity = 0.94 * Math.min(1, RR.hurtT * 1.4); } else RR.hurt.visible = false;
-  rrGoreStep(dt);
+  rrGoreStep(dt); rrDeadFlashStep(dt);
   if (!(RR.root.visible = near32(RR.O, 40))) return;
   const S = RR.st, key = [S.phase, JSON.stringify(S.players), S.turn, S.winner, S.pulls, (S.waiting || []).length, S.last && S.last.n, S.item && S.item.n, !!S.intro, Math.floor(performance.now() / 500)].join('|');
   if (key !== RR.shownKey) { RR.shownKey = key; rrDrawBoard(); rrDrawSit(); rrDrawHall(); }
