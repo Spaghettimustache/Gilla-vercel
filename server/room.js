@@ -61,6 +61,78 @@ function isBanned(conn, device) {
 //       20 s, is in); the lava then rises, faster and faster, for up to 200 s. Out = touched the lava; done = reached the flag
 //       (in order, with bolts: 500, 300, then 150). Over when time's up or nobody's left climbing; the room's told each change.
 const LAVA_COUNTDOWN = 6000, LAVA_LENGTH = 200000, LAVA_LATE = 20000, LAVA_PRIZES = [500, 300, 150], LAVA_FASTEST = 40000;   // (six levels: nobody's up it in under 40 s)
+// ---- RUSSIAN ROULETTE (the card room off the movie theater): up to 8 gorillas round a table and one revolver, 6
+//      chambers, 1 bullet. Starts 20 s after a second player sits down. On your turn (15 s): shoot yourself (a click
+//      earns a star) or spend a star to shoot someone else. A bang knocks that gorilla out and the gun is reloaded and
+//      spun. Last one standing wins bolts. The server holds the gun, so nobody can see where the bullet is.
+const RR_MAX = 8, RR_COUNTDOWN = 20000, RR_TURN = 15000, RR_AFTER = 2800, RR_OVER = 9000, RR_PRIZE = 500, RR_CHAMBERS = 6;
+const rrGames = new Map();   // room code -> game
+function rrGame(code) { let G = rrGames.get(code); if (!G) { G = { phase: 'lobby', startsAt: 0, turn: null, turnEndsAt: 0, nextAt: 0, pendingNext: null, overAt: 0, seats: [], waiting: new Set(), pulls: 0, bullet: 0, last: null, lastN: 0, winner: null, round: 0 }; rrGames.set(code, G); } return G; }
+function rrSpin(G) { G.pulls = 0; G.bullet = Math.floor(Math.random() * RR_CHAMBERS); }
+function rrMessage(code) {
+  const G = rrGames.get(code), now = Date.now();
+  if (!G) return { t: 'rr', phase: 'lobby', players: [], max: RR_MAX };
+  return { t: 'rr', phase: G.phase, max: RR_MAX, round: G.round, startsLeft: Math.max(0, G.startsAt - now), turn: G.nextAt ? null : G.turn, turnLeft: G.turn && !G.nextAt ? Math.max(0, G.turnEndsAt - now) : 0,
+    pulls: G.pulls, chambers: RR_CHAMBERS, players: G.seats.map(s => [s.id, s.name, s.seat, s.alive ? 1 : 0, s.stars]), waiting: [...G.waiting], winner: G.winner, last: G.last, prize: RR_PRIZE };
+}
+function rrTell(code) { queuePublish(topicFor(code), rrMessage(code)); }
+function rrAliveSeats(G) { return G.seats.filter(s => s.alive).sort((a, b) => a.seat - b.seat); }
+function rrNextAfter(G, id) { const alive = rrAliveSeats(G); if (!alive.length) return null; const cur = G.seats.find(s => s.id === id), at = cur ? cur.seat : -1; return (alive.find(s => s.seat > at) || alive[0]).id; }
+function rrSit(G, p) {
+  if (G.seats.some(s => s.id === p.id)) return true;
+  if (G.seats.length >= RR_MAX) return false;
+  let seat = 0; while (G.seats.some(s => s.seat === seat)) seat++;
+  G.seats.push({ id: p.id, name: String(p.name || 'GORILLA').slice(0, 16), seat, alive: true, stars: 0 }); return true;
+}
+function rrFire(code, G, shooterId, targetId, now) {
+  const s = G.seats.find(x => x.id === shooterId), t = G.seats.find(x => x.id === targetId);
+  if (!s || !t || !t.alive) return false;
+  if (t !== s) { if (s.stars < 1) return false; s.stars--; }
+  const bang = G.pulls === G.bullet; G.pulls++;
+  G.last = { n: ++G.lastN, by: s.id, target: t.id, bang, odds: RR_CHAMBERS - G.pulls + 1 };
+  if (bang) { t.alive = false; rrSpin(G); }
+  else if (t === s) s.stars = Math.min(9, s.stars + 1);
+  G.pendingNext = rrNextAfter(G, s.id); G.nextAt = now + RR_AFTER; G.turnEndsAt = 0;
+  rrTell(code); return true;
+}
+function rrDrop(code, id) {   // someone left the table (or the room, or the server)
+  const G = rrGames.get(code); if (!G) return;
+  G.waiting.delete(id);
+  const i = G.seats.findIndex(s => s.id === id); if (i < 0) { rrTell(code); return; }
+  if (G.phase === 'play') {
+    const me = G.seats[i]; me.alive = false; me.left = true;
+    if (G.turn === id && !G.nextAt) { G.pendingNext = rrNextAfter(G, id); G.nextAt = Date.now() + 400; }
+    else if (G.pendingNext === id) G.pendingNext = rrNextAfter(G, id);
+  } else G.seats.splice(i, 1);
+  rrTell(code);
+}
+function rrTick(now) {
+  for (const [code, G] of rrGames) {
+    if (!roomPlayers(code).length) { rrGames.delete(code); continue; }
+    if (G.phase === 'lobby' && G.seats.length >= 2) { G.phase = 'countdown'; G.startsAt = now + RR_COUNTDOWN; rrTell(code); }
+    else if (G.phase === 'countdown') {
+      if (G.seats.length < 2) { G.phase = 'lobby'; G.startsAt = 0; rrTell(code); }
+      else if (now >= G.startsAt) {
+        G.phase = 'play'; G.round++; G.winner = null; G.last = null; for (const s of G.seats) { s.alive = true; s.stars = 0; }
+        rrSpin(G); const alive = rrAliveSeats(G); G.turn = alive[Math.floor(Math.random() * alive.length)].id; G.turnEndsAt = now + RR_TURN; G.nextAt = 0; rrTell(code);
+      }
+    } else if (G.phase === 'play') {
+      if (G.nextAt && now >= G.nextAt) {
+        G.nextAt = 0; const alive = rrAliveSeats(G);
+        if (alive.length <= 1) {
+          G.phase = 'over'; G.overAt = now; G.turn = null; G.winner = alive[0] ? alive[0].id : null;
+          const w = alive[0] && [...players.values()].find(p => p.id === alive[0].id && p.room === code);
+          if (w) w.conn.send({ t: 'gift', n: RR_PRIZE, by: 'RUSSIAN ROULETTE' });
+        } else { G.turn = alive.some(s => s.id === G.pendingNext) ? G.pendingNext : alive[0].id; G.turnEndsAt = now + RR_TURN; }
+        rrTell(code);
+      } else if (G.turn && !G.nextAt && now >= G.turnEndsAt) rrFire(code, G, G.turn, G.turn, now);   // (out of time: it goes off at yourself)
+    } else if (G.phase === 'over' && now - G.overAt > RR_OVER) {   // back to the lobby: the same table, plus whoever was waiting
+      G.seats = G.seats.filter(s => !s.left); for (const s of G.seats) { s.alive = true; s.stars = 0; }
+      for (const id of G.waiting) { const p = [...players.values()].find(q => q.id === id && q.room === code); if (p) rrSit(G, p); }
+      G.waiting.clear(); G.phase = 'lobby'; G.winner = null; G.last = null; G.turn = null; rrTell(code);
+    }
+  }
+}
 // ---- the movie theater: what's on its screen, per room (anyone can pick; everyone in the room sees the same)
 const roomTv = new Map();   // room code -> { id, title, by, startedAt }
 function tvMessage(code) { const T = roomTv.get(code); return T ? { t: 'tv', id: T.id, title: T.title, by: T.by, at: Date.now() - T.startedAt } : { t: 'tv', id: '' }; }
@@ -184,7 +256,7 @@ function joinPlayer(conn, input, room) {
   if (typeof input.permOwner === 'boolean') p.permOwner = input.permOwner;
   players.set(conn.id, p);
   playersById.set(p.id, p);
-  if (oldRoom && oldRoom !== code) lavaDrop({ ...p, room: oldRoom });
+  if (oldRoom && oldRoom !== code) { lavaDrop({ ...p, room: oldRoom }); rrDrop(oldRoom, p.id); }
   if (oldRoom && oldRoom !== code && roomOwners.get(oldRoom) === p.id) { roomOwners.delete(oldRoom); pickOwner(oldRoom); }
   if (oldRoom && oldRoom !== code) p.joinedAt = Date.now();
   // (owner: only the permanent owner, by their key: see isOwner)
@@ -195,6 +267,7 @@ function joinPlayer(conn, input, room) {
   if (roomEvents.has(code)) conn.send(eventMessage(code));
   if (lavaRounds.has(code)) conn.send(lavaMessage(code));
   if (roomTv.has(code)) conn.send(tvMessage(code));
+  if (rrGames.has(code)) conn.send(rrMessage(code));
   if (isNew || oldTopic !== topic) queuePublish(topic, { t: 'join', ...publicPlayer(p) }, { except: [conn.id] });
   else queuePublish(topic, { t: 'profile', id: p.id, name: p.name, color: p.color, lv: p.lv, cos: p.cos, mon: p.mon, black: !!p.black, ghost666: !!p.ghost666, title: isOwner(p) ? 'OWNER' : '' }, { except: [conn.id] });
   if (oldRoom && oldRoom !== code) publishModes(oldRoom, room);
@@ -208,7 +281,7 @@ function leavePlayer(conn, room) {
   if (tripod.active && (tripod.player === p.id || wasOwner)) { tripod.active = false; tripod.player = 0; tripod.line = []; sendToRoom(p.room, { t: 'tripodStop' }, conn.id); }
   else if (tripod.active) { tripod.line = tripod.line.filter(id => id !== p.id); sendToRoom(p.room, { t: 'tripodLine', line: [...tripod.line] }, conn.id); }
   for (const other of players.values()) if (other.tkBy === p.id) { other.tkBy = 0; other.conn.send({ t: 'tk', id: other.id, on: 0, v: [0, 0, 0] }); }
-  lavaDrop(p);
+  lavaDrop(p); rrDrop(p.room, p.id);
   players.delete(conn.id);
   playersById.delete(p.id);
   if (wasOwner) { roomOwners.delete(p.room); pickOwner(p.room); }
@@ -227,7 +300,7 @@ export const room = {
       realtimeRoom.publish(p.topic, { t: 'state', id: p.id, s: state }, { except: [p.connId] });
     }
     for (const p of players.values()) counts.set(p.room, (counts.get(p.room) || 0) + 1);
-    lavaTick(now);
+    lavaTick(now); rrTick(now);
     for (const [code, e] of roomEvents) if (e.until <= now || !counts.get(code)) { roomEvents.delete(code); realtimeRoom.publish(topicFor(code), { t: 'event', kind: '' }); }
     for (const [code, modes] of modeRooms) {
       const state = modes.monster;
@@ -458,6 +531,19 @@ export const room = {
       roomEvents.delete(p.room);
       queuePublish(p.topic, { t: 'event', kind: '' });
       return;
+    }
+    if (input.t === 'rrJoin') {   // sit at the roulette table (or wait for the next game)
+      const G = rrGame(p.room);
+      if (G.seats.some(s => s.id === p.id)) { conn.send(rrMessage(p.room)); return; }
+      if (G.phase === 'play' || G.phase === 'over') { if (G.seats.length + G.waiting.size < RR_MAX) G.waiting.add(p.id); else conn.send({ t: 'error', msg: 'THE TABLE IS FULL (8 MAX)' }); rrTell(p.room); return; }
+      if (!rrSit(G, p)) conn.send({ t: 'error', msg: 'THE TABLE IS FULL (8 MAX)' });
+      rrTell(p.room); return;
+    }
+    if (input.t === 'rrLeave') { rrDrop(p.room, p.id); return; }
+    if (input.t === 'rrShoot') {
+      const G = rrGames.get(p.room);
+      if (!G || G.phase !== 'play' || G.turn !== p.id || G.nextAt) return;
+      rrFire(p.room, G, p.id, input.target === 'self' ? p.id : Number(input.target), now); return;
     }
     if (input.t === 'tvPlay' || input.t === 'tvStop') {   // the movie theater's screen
       if (now - (p.tvAt || 0) < 1500) return; p.tvAt = now;
