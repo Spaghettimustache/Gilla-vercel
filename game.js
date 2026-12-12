@@ -9631,6 +9631,7 @@ function buildRoulette() {
     }
     for (let k = 0; k < 9; k++) put(CH.brass, new THREE.SphereGeometry(0.012, 6, 4).translate(-0.36 + k * 0.09, 0.44, -0.35));   // brass nailheads on the front rail
   }
+  for (const g of [...CH.plain, ...CH.tuft]) coll.push(g.clone().translate(O.x, O.y, O.z));   // (the chairs are solid: you bump into them)
   root.add(new THREE.Mesh(theaterMerge(CH.plain), lMat(leatherT(false), 1.6)), new THREE.Mesh(theaterMerge(CH.tuft), lMat(leatherT(true), 2.2)),
     new THREE.Mesh(theaterMerge(CH.wood), plain(0x2a160a)), new THREE.Mesh(theaterMerge(CH.brass), GOLD));
   // a bar along the right-hand wall: counter, shelves of glowing bottles; the Hall of Fame over it
@@ -9684,19 +9685,94 @@ function buildRoulette() {
   RR.boardTex = rrTex(1024, 640);
   for (let i = 0; i < 4; i++) { const f = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 1.625), new THREE.MeshBasicMaterial({ map: RR.boardTex, fog: false })); const a = i * Math.PI / 2; f.position.set(Math.sin(a) * 1.31, 5.75, Math.cos(a) * 1.31); f.rotation.y = a; root.add(f); }
   box(2.62, 1.66, 2.62, 0, 5.75, 0, plain(0x1a120b), false); box(2.7, 0.06, 2.7, 0, 6.6, 0, plain(0x2a1c10), false); box(2.7, 0.06, 2.7, 0, 4.9, 0, plain(0x2a1c10), false);
-  // the revolver: barrel along +z (so lookAt aims it)
-  const gun = RR.gun = new THREE.Group(), steel = plain(0x2c313a), dark = plain(0x121316), grip = mat(planks, 0.5, 0.5);
-  const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.34, 14), steel); barrel.rotation.x = Math.PI / 2; barrel.position.set(0, 0.05, 0.2); gun.add(barrel);
-  const rib = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.025, 0.32), steel); rib.position.set(0, 0.085, 0.2); gun.add(rib);
-  const drum = RR.drum = new THREE.Group(); drum.position.set(0, 0.03, 0.0);
-  const dc = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.075, 0.1, 18), steel); dc.rotation.x = Math.PI / 2; drum.add(dc);
-  for (let k = 0; k < 6; k++) { const h = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.102, 8), dark); h.rotation.x = Math.PI / 2; const a = k * Math.PI / 3; h.position.set(Math.cos(a) * 0.045, Math.sin(a) * 0.045, 0); drum.add(h); }
+  // the revolver: an old six-shooter, rusting (barrel along +z, so lookAt aims it). Its frame and grip are cut from side
+  // profiles, its cylinder fluted, its barrel turned with a bore you can see down; worn bluing, pitting and rust over it
+  const metalCap = lavaCanvasTex(256, 256, (g, w, h) => {   // the shine of worn steel (a sharp highlight, a dark rim, the room's glow below)
+    g.fillStyle = '#000'; g.fillRect(0, 0, w, h);
+    const base = g.createRadialGradient(118, 104, 4, 128, 128, 128); base.addColorStop(0, '#ffffff'); base.addColorStop(0.14, '#d6d4d2'); base.addColorStop(0.5, '#96969c'); base.addColorStop(0.85, '#48484e'); base.addColorStop(1, '#1c1c20');
+    g.fillStyle = base; g.beginPath(); g.arc(128, 128, 128, 0, 7); g.fill();
+    const warm = g.createLinearGradient(0, 170, 0, 256); warm.addColorStop(0, 'rgba(255,190,120,0)'); warm.addColorStop(1, 'rgba(255,170,100,0.35)'); g.fillStyle = warm; g.beginPath(); g.arc(128, 128, 128, 0, 7); g.fill();
+    g.fillStyle = 'rgba(255,255,255,0.85)'; g.beginPath(); g.ellipse(96, 78, 16, 9, -0.6, 0, 7); g.fill();
+  });
+  const rustT = lavaCanvasTex(512, 512, (g, w, h) => {   // blued steel, worn silver in places, pitted, eaten by rust
+    g.fillStyle = '#4a515a'; g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 70; i++) { const x = Math.random() * w, y = Math.random() * h, r = 20 + Math.random() * 70, gr = g.createRadialGradient(x, y, 0, x, y, r); gr.addColorStop(0, `rgba(${Math.random() < 0.5 ? '150,156,164' : '30,34,44'},0.35)`); gr.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = gr; g.fillRect(x - r, y - r, r * 2, r * 2); }   // (bluing worn thin)
+    const blob = (x, y, r, col, a) => { g.fillStyle = `rgba(${col},${a})`; g.beginPath(); for (let k = 0; k <= 20; k++) { const t = k / 20 * 6.283, rr = r * (0.55 + Math.random() * 0.6); g.lineTo(x + Math.cos(t) * rr, y + Math.sin(t) * rr); } g.fill(); };
+    for (let i = 0; i < 16; i++) {   // patches of rust: dark brown at heart, orange round it, flecks spreading out
+      const x = Math.random() * w, y = Math.random() * h, r = 22 + Math.random() * 60;
+      blob(x, y, r * 1.3, '120,62,26', 0.35); blob(x, y, r, '146,70,24', 0.55); blob(x, y, r * 0.6, '92,40,16', 0.7); blob(x, y, r * 0.3, '58,24,10', 0.8);
+      for (let k = 0; k < 40; k++) { const a = Math.random() * 6.283, d = r * (0.8 + Math.random() * 1.2); g.fillStyle = `rgba(${Math.random() < 0.5 ? '170,86,30' : '96,44,16'},${0.3 + Math.random() * 0.5})`; g.fillRect(x + Math.cos(a) * d, y + Math.sin(a) * d, 1 + Math.random() * 3, 1 + Math.random() * 3); }
+    }
+    for (let i = 0; i < 2200; i++) { g.fillStyle = `rgba(${Math.random() < 0.6 ? '20,14,10' : '190,110,50'},${Math.random() * 0.5})`; const s = Math.random() < 0.9 ? 1 : 2; g.fillRect(Math.random() * w, Math.random() * h, s, s); }   // (pitting)
+    for (let i = 0; i < 70; i++) { g.strokeStyle = `rgba(200,205,210,${0.08 + Math.random() * 0.2})`; g.lineWidth = 0.5 + Math.random(); const x = Math.random() * w, y = Math.random() * h, a = Math.random() * 6.283, l = 8 + Math.random() * 40; g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l); g.stroke(); }   // (scratches)
+  }, true);
+  const walnutT = lavaCanvasTex(256, 256, (g, w, h) => {   // the grips: old walnut, checkered, worn smooth and dark with handling
+    g.fillStyle = '#4a2614'; g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 60; i++) { g.strokeStyle = `rgba(${Math.random() < 0.5 ? '110,62,30' : '28,12,4'},0.45)`; g.lineWidth = 1 + Math.random() * 2; const y = Math.random() * h; g.beginPath(); g.moveTo(0, y); g.bezierCurveTo(w * 0.3, y + (Math.random() - 0.5) * 20, w * 0.7, y + (Math.random() - 0.5) * 20, w, y + (Math.random() - 0.5) * 10); g.stroke(); }
+    g.strokeStyle = 'rgba(18,8,2,0.55)'; g.lineWidth = 1.4; g.beginPath(); for (let k = -h; k < w + h; k += 9) { g.moveTo(k, 0); g.lineTo(k + h, h); g.moveTo(k, h); g.lineTo(k + h, 0); } g.stroke();   // (checkering)
+    for (let i = 0; i < 14; i++) { const x = Math.random() * w, y = Math.random() * h, r = 16 + Math.random() * 40, gr = g.createRadialGradient(x, y, 0, x, y, r); gr.addColorStop(0, 'rgba(26,12,4,0.45)'); gr.addColorStop(1, 'rgba(26,12,4,0)'); g.fillStyle = gr; g.fillRect(x - r, y - r, r * 2, r * 2); }
+  }, true);
+  const rustMat = (rep, extra = {}) => { const t = rustT.clone(); t.needsUpdate = true; t.repeat.set(rep, rep); return new THREE.MeshMatcapMaterial({ matcap: metalCap, map: t, ...extra }); };
+  const steelSide = rustMat(3.2), steelRound = rustMat(1.2), steelDark = new THREE.MeshMatcapMaterial({ matcap: metalCap, color: 0x2a2624, map: rustT });
+  const woodT = walnutT.clone(); woodT.needsUpdate = true; woodT.repeat.set(8, 8); const wood = new THREE.MeshMatcapMaterial({ matcap, map: woodT });
+  const shapeOf = (pts, rad = 0.008, s = new THREE.Shape()) => {   // a closed outline, every corner rounded off (r: how much)
+    const n = pts.length, P = pts.map(([z, y]) => new THREE.Vector2(z, y)), cut = (a, b) => { const d = b.clone().sub(a), L = d.length(); return a.clone().add(d.multiplyScalar(Math.min(rad, L * 0.45) / L)); };
+    for (let i = 0; i < n; i++) { const c = P[i], a = P[(i + n - 1) % n], b = P[(i + 1) % n], st = cut(c, a), en = cut(c, b); if (i) s.lineTo(st.x, st.y); else s.moveTo(st.x, st.y); s.quadraticCurveTo(c.x, c.y, en.x, en.y); }
+    s.closePath(); return s;
+  };
+  const prof = (shape, thick, bevel = 0.004) => {   // a side profile (gun z, y), given thickness across (x), its edges rounded
+    const g = new THREE.ExtrudeGeometry(shape, { depth: Math.max(0.001, thick - 2 * bevel), bevelEnabled: true, bevelThickness: bevel, bevelSize: bevel * 0.85, bevelSegments: 3, curveSegments: 10 });
+    g.translate(0, 0, -(thick - 2 * bevel) / 2); g.rotateY(-Math.PI / 2); return g;
+  };
+  const gun = RR.gun = new THREE.Group(), put = (geo, m, x = 0, y = 0, z = 0) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); gun.add(o); return o; };
+  const AX = 0.05;   // the barrel's line (and the top chamber's)
+  // the frame: top strap over the cylinder, the window it turns in, down into the grip frame
+  const frameS = shapeOf([[0.09, 0.078], [0.07, 0.09], [-0.066, 0.09], [-0.082, 0.072], [-0.092, 0.036], [-0.11, -0.012], [-0.148, -0.12], [-0.164, -0.19], [-0.15, -0.214], [-0.104, -0.214], [-0.09, -0.17], [-0.076, -0.094], [-0.064, -0.072], [0.056, -0.07], [0.078, -0.05], [0.09, 0.0]], 0.012);
+  frameS.holes.push(shapeOf([[-0.058, -0.056], [0.06, -0.056], [0.062, 0.076], [-0.06, 0.076]], 0.018, new THREE.Path()));   // (the window the cylinder turns in)
+  put(prof(frameS, 0.046), steelSide);
+  put(new THREE.BoxGeometry(0.006, 0.006, 0.07), steelDark, 0, 0.093, -0.03);   // (the rear sight's groove in the top strap)
+  // the grips: two walnut panels, a brass screw through them
+  put(prof(shapeOf([[-0.1, -0.022], [-0.138, -0.112], [-0.155, -0.186], [-0.146, -0.204], [-0.11, -0.204], [-0.096, -0.165], [-0.083, -0.09], [-0.086, -0.04]], 0.014), 0.074, 0.011), wood);
+  for (const sx of [-1, 1]) { const sc = put(new THREE.CylinderGeometry(0.006, 0.006, 0.004, 14), plain(0x8a6a34), sx * 0.0375, -0.12, -0.118); sc.rotation.z = Math.PI / 2; }
+  // the trigger guard and the trigger, the hammer with its checkered spur
+  { const gd = new THREE.TorusGeometry(0.032, 0.0055, 8, 24, Math.PI); gd.rotateZ(Math.PI); gd.rotateY(Math.PI / 2); put(gd, steelRound, 0, -0.072, -0.03); }
+  put(prof(shapeOf([[-0.022, -0.07], [-0.03, -0.09], [-0.042, -0.108], [-0.05, -0.11], [-0.04, -0.094], [-0.032, -0.072]], 0.004), 0.009, 0.002), steelRound);
+  put(prof(shapeOf([[-0.068, 0.07], [-0.07, 0.096], [-0.082, 0.114], [-0.104, 0.122], [-0.112, 0.114], [-0.096, 0.104], [-0.088, 0.09], [-0.088, 0.064]], 0.005), 0.016, 0.003), steelSide);
+  // the barrel: turned, with the crown at the muzzle and the dark bore down it; a rib and front sight on top, the ejector under it
+  const bp = [[0, 0.3], [0.0072, 0.3], [0.0072, 0.356], [0.0105, 0.362], [0.0158, 0.362], [0.0176, 0.357], [0.0176, 0.1], [0.0215, 0.094], [0.0215, 0.086], [0, 0.086]];
+  const barrelG = new THREE.LatheGeometry(bp.slice().reverse().map(([r, y]) => new THREE.Vector2(r, y)), 32); barrelG.rotateX(Math.PI / 2);
+  { const P = barrelG.attributes.position, col = new Float32Array(P.count * 3); for (let i = 0; i < P.count; i++) { const r = Math.hypot(P.getX(i), P.getY(i)), bore = r < 0.0074 && P.getZ(i) < 0.3605; const k = bore ? 0.06 : 1; col.set([k, k, k], i * 3); } barrelG.setAttribute('color', new THREE.BufferAttribute(col, 3)); }
+  put(barrelG, rustMat(1.2, { vertexColors: true }), 0, AX, 0);
+  put(new THREE.BoxGeometry(0.008, 0.007, 0.25), steelSide, 0, AX + 0.019, 0.225);
+  put(prof(shapeOf([[0.338, AX + 0.02], [0.35, AX + 0.033], [0.357, AX + 0.033], [0.358, AX + 0.02]], 0.002), 0.006, 0.0015), steelSide);   // (the front sight blade)
+  { const ej = put(new THREE.CylinderGeometry(0.0088, 0.0088, 0.17, 16), steelRound, 0, AX - 0.025, 0.175); ej.rotation.x = Math.PI / 2;
+    const knob = put(new THREE.CylinderGeometry(0.0062, 0.0062, 0.014, 14), steelDark, 0, AX - 0.025, 0.267); knob.rotation.x = Math.PI / 2; }
+  // the cylinder: fluted between its six chambers, chamfered at both ends, a round in each (brass and lead showing at the front)
+  const drum = RR.drum = new THREE.Group(); drum.position.set(0, AX - 0.042, 0);
+  { const R = 0.064, L = 0.112, dg = new THREE.CylinderGeometry(R, R, L, 96, 12), P = dg.attributes.position;
+    for (let i = 0; i < P.count; i++) {
+      const x = P.getX(i), y = P.getY(i), z = P.getZ(i), r = Math.hypot(x, z); if (r < 1e-5) continue;
+      const a = Math.atan2(z, x), along = Math.abs(y) / (L / 2);
+      const fl = Math.max(0, 1 - Math.abs(((a + Math.PI * 2 - Math.PI / 6) % (Math.PI / 3)) - Math.PI / 6) / 0.17);   // (a flute's shape across)
+      const run = along < 0.62 ? 1 : Math.max(0, 1 - (along - 0.62) / 0.16);   // (flutes stop short of the ends)
+      const cham = along > 0.9 ? (along - 0.9) / 0.1 * 0.006 : 0;   // (the ends chamfered)
+      const nr = (r / R) * (R - 0.011 * Math.sin(fl * Math.PI / 2) * run - cham);
+      P.setXYZ(i, x / r * nr, y, z / r * nr);
+    }
+    dg.computeVertexNormals(); dg.rotateX(Math.PI / 2); const m = new THREE.Mesh(dg, rustMat(1.4)); drum.add(m);
+    const pin = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, L + 0.012, 14), steelDark); pin.rotation.x = Math.PI / 2; drum.add(pin);
+    const brass = plain(0x9a7a3a), lead = plain(0x6a6a70), hole = new THREE.MeshBasicMaterial({ color: 0x050405 });
+    for (let k = 0; k < 6; k++) {
+      const a = k * Math.PI / 3, cx = Math.cos(a) * 0.042, cy = Math.sin(a) * 0.042;
+      const ch = new THREE.Mesh(new THREE.CircleGeometry(0.0125, 20), hole); ch.position.set(cx, cy, L / 2 + 0.0008); drum.add(ch);
+      const nose = new THREE.Mesh(new THREE.SphereGeometry(0.0085, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), lead); nose.rotation.x = Math.PI / 2; nose.position.set(cx, cy, L / 2 - 0.006); drum.add(nose);
+      const rim = new THREE.Mesh(new THREE.CylinderGeometry(0.0135, 0.0135, 0.003, 18), brass); rim.rotation.x = Math.PI / 2; rim.position.set(cx, cy, -L / 2 - 0.0012); drum.add(rim);
+      const primer = new THREE.Mesh(new THREE.CircleGeometry(0.004, 12), plain(0xb08a50)); primer.position.set(cx, cy, -L / 2 - 0.003); primer.rotation.y = Math.PI; drum.add(primer);
+    }
+  }
   gun.add(drum);
-  const frame = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.11, 0.16), steel); frame.position.set(0, 0.04, -0.02); gun.add(frame);
-  const hammer = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.05, 0.03), dark); hammer.position.set(0, 0.11, -0.09); hammer.rotation.x = -0.5; gun.add(hammer);
-  const handle = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.2, 0.07), grip); handle.position.set(0, -0.09, -0.12); handle.rotation.x = 0.35; gun.add(handle);
-  const guard = new THREE.Mesh(new THREE.TorusGeometry(0.04, 0.007, 6, 16, Math.PI), steel); guard.position.set(0, -0.03, -0.02); guard.rotation.set(0, Math.PI / 2, Math.PI); gun.add(guard);
-  RR.flash = new THREE.Mesh(new THREE.PlaneGeometry(0.7, 0.7), add('rgba(255,240,200,1)', 'rgba(255,120,20,0)')); RR.flash.position.set(0, 0.05, 0.42); RR.flash.visible = false; gun.add(RR.flash);
+  for (const [y, z] of [[-0.03, 0.03], [0.0, -0.075], [-0.05, -0.05]]) for (const sx of [-1, 1]) { const sc = put(new THREE.CylinderGeometry(0.0045, 0.0045, 0.003, 12), steelDark, sx * 0.0235, y, z); sc.rotation.z = Math.PI / 2; }   // (the side plate's screws)
+  RR.flash = new THREE.Mesh(new THREE.PlaneGeometry(0.7, 0.7), add('rgba(255,240,200,1)', 'rgba(255,120,20,0)')); RR.flash.position.set(0, AX, 0.4); RR.flash.visible = false; gun.add(RR.flash);
   RR.flash2 = RR.flash.clone(); RR.flash2.rotation.y = Math.PI / 2; gun.add(RR.flash2);
   gun.scale.setScalar(1.7); gun.position.set(0, RR_TOP + 0.08, 0); root.add(gun);
   // signs: the name in red neon, the rules, the door back to the theater, and a SIT / LEAVE panel by it
@@ -10129,7 +10205,7 @@ function rrGunStep(dt) {
       A.fired = true; const tg = rrBy(L.target), tn = tg ? (tg[0] === myId ? 'YOU' : tg[1].toUpperCase()) : '?';
       if (L.bang) {
         rrSound('bang'); if (!L.saved) { rrSound('blast'); rrDeadFlash(tg ? tg[1] : '?', L.target === myId); } RR.flashUntil2 = clock.t + 0.09; RR.lampFlash = 1;
-        const muzzle = new V3(0, 0.05, 0.45).applyMatrix4(G.matrixWorld); rrSmoke(muzzle); if (!L.saved) rrGoreShot(L, muzzle);
+        const muzzle = new V3(0, 0.05, 0.37).applyMatrix4(G.matrixWorld); rrSmoke(muzzle); if (!L.saved) rrGoreShot(L, muzzle);
         if (L.saved) { rrSound('shield'); RR.bubbleFx = { at: th.clone().add(new V3(0, -0.25, 0)), t: 0 }; Toast.show(2, 'BANG! ...SHIELDED!', tn === 'YOU' ? 'YOUR SHIELD SAVED YOU!' : tn + "'S SHIELD SAVED THEM", false); }
         else if (L.target === myId) { Toast.show(2, 'BANG!', 'YOU\'RE DEAD. STAY AND WATCH, OR LEAVE BY THE DOOR', true); haptic(0, 1, 300); haptic(1, 1, 300); }
         else { setTimeout(() => rrSound('gasp'), 4200); Toast.show(2, 'BANG!', tn + ' IS DEAD', false); }
