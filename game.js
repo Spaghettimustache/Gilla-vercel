@@ -9454,7 +9454,7 @@ function rrIcon(g, it, cx, cy, s, col) {   // a small drawn icon for each item
   g.restore();
 }
 const RR = { O: null, root: null, col: null, inside: false, st: { phase: 'lobby', players: [] }, stAt: 0, seat: -1, gun: null, drum: null, flash: null,
-  boardTex: null, tags: [], rings: [], panel: null, panelTex: null, slots: [], lastN: 0, itemN: 0, introN: 0, intro: null, peek: null, fx: [], amb: null, anim: null, fog: null, told: false, pressAt: 0, beatAt: 0, shownKey: '', panelKey: '', sitTex: null, sitKey: '' };
+  boardTex: null, tags: [], rings: [], panel: null, panelTex: null, slots: [], lastN: 0, itemN: 0, introN: 0, intro: null, peek: null, fx: [], amb: null, anim: null, fog: null, told: false, pressAt: 0, beatAt: 0, shownKey: '', panelKey: '', sitTex: null, sitKey: '', gore: [], fleshTex: null };
 const RR_SPOT = 3.0, RR_TABLE = 2.3, RR_TOP = 0.95;
 function rrOrigin() { const s = META.spawn.pos; return new V3(s[0] - 2600, s[1] + 30, s[2] - 2600); }
 function rrHere(p) { if (!RR.root) return false; const l = p.clone().sub(RR.O); return Math.abs(l.x) < 8.3 && Math.abs(l.z) < 8.3 && l.y > -3 && l.y < 8; }
@@ -9897,7 +9897,7 @@ function onRouletteNet(m) {
   const me = rrMe(), here = RR.inside;
   if (here && me && (!wasMine || wasMine[2] !== me[2] || (before.phase !== 'play' && m.phase === 'play'))) rrToSeat(me[2]);   // (sat down, or the game began: to your place)
   if (m.intro && m.intro.n !== RR.introN) {   // the game begins: the gun spins on the table to pick who goes first
-    RR.introN = m.intro.n; RR.peek = null;
+    RR.introN = m.intro.n; RR.peek = null; rrGoreClear();
     if (here) { RR.intro = { first: m.intro.first, t: 0, dur: Math.max(1.5, m.intro.left / 1000 - 0.6) }; rrSound('spin'); Toast.show(2, 'ROUND ' + (m.round || 1), 'THE GUN IS LOADED, SPUN... WHO GOES FIRST?', false); }
   }
   if (m.last && m.last.n !== RR.lastN) { RR.lastN = m.last.n; if (here) RR.anim = { L: m.last, t: 0, fired: false }; }
@@ -9934,6 +9934,133 @@ function rrSmoke(at) {
   P.needsUpdate = true; RR.smoke.visible = true; RR.smokeT = 0;
 }
 function rrHead(id) { const p = rrBy(id); return p ? rrSpot(p[2], RR_SPOT, 1.45) : RR.O.clone().add(new V3(0, 1.4, 0)); }
+// ---- a bang that lands: the bullet goes in where it really meets the ape's head (a small crater there, and a bigger one
+//      where it comes out), flesh and a lot of blood thrown into the air, then it pumps out onto the body, the table and
+//      the floor, soaks out through the fur round the wounds and runs down the body in streams that drip off
+function rrRayApe(ape, o, d, far) {   // the nearest place on the ape's (posed) skin along a ray, and the skin's normal there
+  const ray = new THREE.Ray(o, d), A = new V3(), B = new V3(), C = new V3(), hit = new V3(); let best = null, bt = far;
+  for (const m of ape.meshes || []) {
+    if (!m.visible || !m.isSkinnedMesh) continue;
+    const g = m.geometry, idx = g.index; if (!idx) continue;
+    const mats = Array.isArray(m.material) ? m.material : [m.material], groups = g.groups.length ? g.groups : [{ start: 0, count: idx.count, materialIndex: 0 }], P = posedOf(m);
+    for (const gr of groups) {
+      const mt = mats[gr.materialIndex]; if (!mt || mt === HIDDEN_MAT) continue;
+      for (let t = gr.start; t < gr.start + gr.count; t += 3) {
+        A.fromArray(P, idx.getX(t) * 3); B.fromArray(P, idx.getX(t + 1) * 3); C.fromArray(P, idx.getX(t + 2) * 3);
+        if (!ray.intersectTriangle(A, B, C, false, hit)) continue;
+        const dist = hit.distanceTo(o); if (dist < bt) { bt = dist; best = { p: hit.clone(), n: B.clone().sub(A).cross(C.clone().sub(A)).normalize() }; }
+      }
+    }
+  }
+  if (best && best.n.dot(d) > 0) best.n.negate();
+  return best;
+}
+function rrFleshTex() {   // raw meat: dark and wet, torn fibres, bits of pale fat
+  if (RR.fleshTex) return RR.fleshTex;
+  return (RR.fleshTex = lavaCanvasTex(128, 128, (g, w, h) => {
+    g.fillStyle = '#7a0c10'; g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 1400; i++) { g.fillStyle = `rgba(${Math.random() < 0.5 ? '170,30,34' : '40,0,4'},${Math.random() * 0.35})`; g.fillRect(Math.random() * w, Math.random() * h, 1 + Math.random() * 3, 1 + Math.random() * 3); }
+    for (let i = 0; i < 26; i++) { g.strokeStyle = `rgba(${Math.random() < 0.3 ? '235,190,170' : '200,60,60'},${0.15 + Math.random() * 0.25})`; g.lineWidth = 1 + Math.random() * 1.5; const x = Math.random() * w, y = Math.random() * h; g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(x + 10, y + (Math.random() - 0.5) * 12, x + 18 + Math.random() * 16, y + (Math.random() - 0.5) * 8); g.stroke(); }
+    for (let i = 0; i < 8; i++) { g.fillStyle = 'rgba(240,215,190,0.22)'; g.beginPath(); g.arc(Math.random() * w, Math.random() * h, 1.5 + Math.random() * 3, 0, 7); g.fill(); }
+  }, true));
+}
+function rrCrater(ape, at, n, R, seed) {   // a small torn crater in the skin: a ragged lip of flesh, down into the dark
+  const rnd = seeded(seed), SEG = 36, ph = [rnd() * 6.28, rnd() * 6.28, rnd() * 6.28, rnd() * 6.28];
+  const jagAt = a => 0.5 + 0.22 * Math.sin(3 * a + ph[0]) + 0.14 * Math.sin(5 * a + ph[1]) + 0.09 * Math.sin(8 * a + ph[2]) + 0.05 * Math.sin(13 * a + ph[3]);   // (a torn edge: uneven, not a star)
+  const prof = [[1.55, 0.02], [1.32, 0.22], [1.12, 0.26], [0.95, 0.02], [0.78, -0.35], [0.56, -0.8], [0.32, -1.15], [0.12, -1.32], [0, -1.36]];
+  const geo = new THREE.LatheGeometry(prof.map(([r, y]) => new THREE.Vector2(r * R, y * R)), SEG);
+  const P = geo.attributes.position, col = new Float32Array(P.count * 3);
+  const deep = new THREE.Color(0.07, 0.002, 0.006), wet = new THREE.Color(0.46, 0.025, 0.035), torn = new THREE.Color(0.62, 0.17, 0.15), c = new THREE.Color();
+  for (let i = 0; i < P.count; i++) {
+    const x = P.getX(i), y = P.getY(i), z = P.getZ(i), j = jagAt(Math.atan2(z, x));
+    const lip = y > -0.05 * R, k = lip ? 0.8 + j * 0.42 : 0.92 + j * 0.16;
+    P.setXYZ(i, x * k, lip ? y * (0.55 + j * 0.9) : y * (0.9 + j * 0.2), z * k);
+    const f = Math.min(1, Math.max(0, -y / (1.3 * R)));
+    if (lip) c.copy(wet).lerp(torn, Math.max(0, j - 0.35) * 1.1); else c.copy(wet).lerp(deep, Math.pow(f, 1.3));
+    col.set([c.r, c.g, c.b], i * 3);
+  }
+  geo.setAttribute('color', new THREE.BufferAttribute(col, 3)); geo.computeVertexNormals();
+  const m = new THREE.Mesh(geo, new THREE.MeshMatcapMaterial({ matcap, map: rrFleshTex(), vertexColors: true, side: THREE.DoubleSide }));
+  m.position.copy(at); m.quaternion.setFromUnitVectors(UP, n).multiply(new Q().setFromAxisAngle(UP, rnd() * 6.28));
+  const headMesh = (ape.meshes || []).find(x => x.userData.head); if (headMesh) m.layers.mask = headMesh.layers.mask;   // (your own head's hidden from you: so is its crater)
+  m.frustumCulled = false; const b = nearestBone(ape, at) || ape.head; b.updateMatrixWorld(true); b.attach(m);
+  return m;
+}
+function rrSite(ape, at, n) { const b = nearestBone(ape, at) || ape.head; b.updateMatrixWorld(true); return { bone: b, local: b.worldToLocal(at.clone()), n: n.clone().applyQuaternion(wq(b).invert()) }; }
+function rrSiteNow(s) { return { at: s.bone.localToWorld(s.local.clone()), n: s.n.clone().applyQuaternion(wq(s.bone)) }; }
+function rrGoreShot(L, muzzle) {
+  try {
+    const ape = L.target === myId ? localApe : (remotes.get(L.target) || {}).ape; if (!ape || !ape.head || !ape.meshes) return;
+    goreInit(); ape.root.updateMatrixWorld(true);
+    const R = seeded(((L.n | 0) + 1) * 7919), s = ape.root.scale.x || 1, hp = wp(ape.head);
+    const aim = hp.clone().add(new V3(R() - 0.5, (R() - 0.5) * 0.8, R() - 0.5).multiplyScalar(0.1 * s));   // (never quite the same spot)
+    const o = muzzle.clone(), d = aim.clone().sub(o).normalize();
+    const hit = rrRayApe(ape, o, d, o.distanceTo(aim) + 0.6) || { p: hp.clone().addScaledVector(d, -0.1 * s), n: d.clone().negate() };
+    const back = rrRayApe(ape, hit.p.clone().addScaledVector(d, 0.7 * s), d.clone().negate(), 0.7 * s);
+    const exit = back && back.p.distanceTo(hit.p) > 0.03 ? back : { p: hit.p.clone().addScaledVector(d, 0.2 * s), n: d.clone() };
+    // the holes through the fur, a crater in each, the wounds painted round them
+    const holes = [addHole(ape, hit.p, d, 0.013 * s, 0.05 * s), addHole(ape, exit.p, d.clone().negate(), 0.02 * s, 0.05 * s)].filter(Boolean);
+    const craters = [rrCrater(ape, hit.p, hit.n, 0.016 * s, (L.n | 0) * 3 + 1), rrCrater(ape, exit.p, exit.n, 0.025 * s, (L.n | 0) * 3 + 2)];
+    addWound(ape, hit.p, 0.05 * s, 'stab', R()); addWound(ape, exit.p, 0.075 * s, 'cut', R());
+    // the moment it goes in: blood and bits of flesh, back the way it came and (much more) out the far side
+    const toGun = d.clone().negate(), outDir = d.clone().add(exit.n).normalize();
+    bloodBurst(hit.p, toGun.clone().add(hit.n).normalize(), 80, 3.4, 0.45, 1.25);
+    bloodBurst(exit.p, outDir, 170, 5.5, 0.42, 1.5);
+    bloodBurst(exit.p, d, 70, 8.5, 0.18, 0.8);   // (a fine mist straight on)
+    bloodCloud(hit.p, 0.9); bloodCloud(exit.p, 1.7);
+    bloodChain(exit.p, outDir.clone().add(new V3(0, 0.25, 0)).normalize(), 28, 0, 4.6);
+    bloodChain(hit.p, hit.n.clone().add(new V3(0, 0.2, 0)).normalize(), 16, 0, 2.4);
+    meatBits(hit.p, toGun, 9, 2.8); meatBits(exit.p, outDir, 20, 4.4);
+    const G = { ape, id: L.target, t: 0, paintAt: 0, holes, craters, sites: [rrSite(ape, hit.p, hit.n), rrSite(ape, exit.p, exit.n)], runs: [], drips: [], s, dead: false };
+    RR.gore.push(G); if (RR.gore.length > 4) rrGoreDrop(RR.gore[0]);
+    // then it pumps out, a heartbeat at a time, onto the body, the table and the floor (pools spreading under it)
+    G.sites.forEach((site, k) => bleedFrom(() => { if (G.dead || !G.ape.root.visible) return null; const w = rrSiteNow(site); return { at: w.at, dir: w.n.add(new V3(0, -0.45, 0)).normalize() }; }, k ? 20 : 26, { beat: 0.7, power: k ? 2.3 : 1.8, pool: true }));
+    const sp = goreSounds('splat'); if (sp.length) sfxAt(pickOne(sp), hit.p, 1, 0.8, 1.0, 3, 30);
+  } catch (e) { console.warn('roulette gore', e); }
+}
+function rrSnapDown(ape, p, step) {   // the next place on the skin below p (blood running down it), or null at the bottom
+  const want = p.clone().add(new V3((Math.random() - 0.5) * step * 0.5, -step, (Math.random() - 0.5) * step * 0.5)), v = new V3();
+  let best = null, bd = 0.09 * 0.09;
+  for (const m of ape.meshes || []) {
+    if (!m.visible || !m.isSkinnedMesh) continue;
+    const P = posedOf(m);
+    for (let i = 0; i < P.length; i += 3) { v.fromArray(P, i); const dd = v.distanceToSquared(want); if (dd < bd && v.y < p.y - step * 0.12) { bd = dd; best = v.clone(); } }
+  }
+  return best;
+}
+function rrGoreDrop(G) {   // healed: the craters and the holes through the fur go (a new round, or they left the room)
+  G.dead = true; const i = RR.gore.indexOf(G); if (i >= 0) RR.gore.splice(i, 1);
+  for (const m of G.craters) if (m) { m.removeFromParent(); m.geometry.dispose(); m.material.dispose(); }
+  const H = G.ape.wounds && G.ape.wounds.holes; if (H) for (const h of G.holes) { const k = H.indexOf(h); if (k >= 0) H.splice(k, 1); }
+}
+function rrGoreClear() { for (const G of [...(RR.gore || [])]) rrGoreDrop(G); }
+function rrGoreStep(dt) {
+  for (const G of [...RR.gore]) {
+    G.t += dt;
+    const live = G.id === myId ? localApe : (remotes.get(G.id) || {}).ape;
+    if (G.t > 150 || live !== G.ape || !G.ape.root.visible || !rrHere(wp(G.ape.head))) { rrGoreDrop(G); continue; }
+    const now = G.sites.map(rrSiteNow), s = G.s;
+    // a heavy stream pouring out of the wounds (the pumping's on top of this)
+    const pour = 34 * Math.exp(-G.t / 9) + (G.t < 40 ? 3 : 0);
+    let k = pour * dt; while (k > 0) { if (Math.random() < k) { const w = now[Math.random() < 0.55 ? 1 : 0]; if (GORE.drops.length >= LIMITS.drops) GORE.drops.shift();
+      GORE.drops.push({ p: w.at.clone().addScaledVector(w.n, 0.006), v: w.n.clone().multiplyScalar(0.3 + Math.random() * 0.5).add(new V3((Math.random() - 0.5) * 0.2, -0.3, (Math.random() - 0.5) * 0.2)), s: 0.008 + Math.random() * 0.01, t: 0, life: 3, c: bloodShade(0.3 + Math.random() * 0.5), sure: Math.random() < 0.5 ? 0.05 + Math.random() * 0.08 : 0 }); } k -= 1; }
+    // from the bottom of each stream, drips onto whatever's under it
+    for (const D of G.drips) { if (clock.t < D.next || G.t > 60) continue; D.next = clock.t + (0.08 + Math.random() * 0.15) * (1 + G.t / 12); const w = rrSiteNow(D.site);
+      if (GORE.drops.length >= LIMITS.drops) GORE.drops.shift(); GORE.drops.push({ p: w.at, v: new V3(0, -0.15, 0), s: 0.011, t: 0, life: 4, c: bloodShade(0.35), sure: 0.05 + Math.random() * 0.06 }); }
+    if (G.t > 35 || clock.t < G.paintAt) continue;
+    G.paintAt = clock.t + 0.2;
+    // the blood soaking out through the fur round each wound
+    now.forEach((w, i) => stainPaint(G.ape, w.at, w.at, ((i ? 0.045 : 0.032) + 0.1 * (1 - Math.exp(-G.t / 5))) * s, 'blot', 0.92));
+    // streams running down the body, each from a wound, finding its way down the skin
+    if (G.t > 0.3 && G.runs.length < 7 && Math.random() < 0.5) { const w = now[G.runs.length % 2]; G.runs.push({ p: w.at.clone().add(new V3((Math.random() - 0.5) * 0.03 * s, -0.01 * s, (Math.random() - 0.5) * 0.03 * s)), len: 0, wide: (0.009 + Math.random() * 0.008) * s, done: false }); }
+    for (const run of G.runs) {
+      if (run.done) continue;
+      const next = rrSnapDown(G.ape, run.p, 0.03 * s);
+      if (!next || run.len > 1.1 * s) { run.done = true; G.drips.push({ site: rrSite(G.ape, run.p, DOWN), next: 0 }); continue; }
+      stainPaint(G.ape, run.p, next, run.wide, 'scratch', 1); run.len += run.p.distanceTo(next); run.p = next;
+    }
+  }
+}
 function rrGunStep(dt) {
   const G = RR.gun, S = RR.st, A = RR.anim, O = RR.O; let pos, look;
   RR.flash.visible = RR.flash2.visible = false;
@@ -9955,7 +10082,7 @@ function rrGunStep(dt) {
       A.fired = true; const tg = rrBy(L.target), tn = tg ? (tg[0] === myId ? 'YOU' : tg[1].toUpperCase()) : '?';
       if (L.bang) {
         rrSound('bang'); RR.flashUntil2 = clock.t + 0.09; RR.lampFlash = 1;
-        const muzzle = new V3(0, 0.05, 0.45).applyMatrix4(G.matrixWorld); rrSmoke(muzzle);
+        const muzzle = new V3(0, 0.05, 0.45).applyMatrix4(G.matrixWorld); rrSmoke(muzzle); if (!L.saved) rrGoreShot(L, muzzle);
         if (L.saved) { rrSound('shield'); RR.bubbleFx = { at: th.clone().add(new V3(0, -0.25, 0)), t: 0 }; Toast.show(2, 'BANG! ...SHIELDED!', tn === 'YOU' ? 'YOUR SHIELD SAVED YOU!' : tn + "'S SHIELD SAVED THEM", false); }
         else if (L.target === myId) { RR.hurtT = 1; rrSound('out'); Toast.show(2, 'BANG!', 'YOU\'RE OUT. STAY AND WATCH, OR LEAVE BY THE DOOR', true); haptic(0, 1, 300); haptic(1, 1, 300); }
         else { rrSound('gasp'); Toast.show(2, 'BANG!', tn + ' IS OUT', false); }
@@ -9990,6 +10117,7 @@ function updateRoulette(dt) {
   }
   // your red flash (round your head, so it shows in VR too)
   if (RR.hurtT > 0) { RR.hurtT = Math.max(0, RR.hurtT - dt * 0.22); RR.hurt.visible = true; RR.hurt.position.copy(head); RR.hurt.material.opacity = 0.94 * Math.min(1, RR.hurtT * 1.4); } else RR.hurt.visible = false;
+  rrGoreStep(dt);
   if (!(RR.root.visible = near32(RR.O, 40))) return;
   const S = RR.st, key = [S.phase, JSON.stringify(S.players), S.turn, S.winner, S.pulls, (S.waiting || []).length, S.last && S.last.n, S.item && S.item.n, !!S.intro, Math.floor(performance.now() / 500)].join('|');
   if (key !== RR.shownKey) { RR.shownKey = key; rrDrawBoard(); rrDrawSit(); rrDrawHall(); }
@@ -12658,8 +12786,14 @@ function bloodChain(at, dir, drops, bits = 0, speed = 3) {   // a chain of drops
   BL32.chains.push({ at: at.clone(), dir: (dir || UP).clone().normalize(), n: drops, k: 0, acc: 0, every: 0.18 / Math.max(1, drops), speed, shade: 0.55 + Math.random() * 0.45 });
   if (bits) meatBits(at, dir || UP, bits, speed);
 }
+function fleshBitGeo() {   // a lump of torn meat (for when 1.0.32's chunk isn't in)
+  if (BL32.fallbackGeo) return BL32.fallbackGeo;
+  const g = new THREE.IcosahedronGeometry(1, 1), P = g.attributes.position;
+  for (let i = 0; i < P.count; i++) { const x = P.getX(i), y = P.getY(i), z = P.getZ(i), k = 0.7 + 0.18 * Math.sin(x * 5.1 + y * 3.3) + 0.14 * Math.sin(z * 6.7 - x * 2.9) + 0.1 * Math.sin(y * 9.3 + z * 4.1); P.setXYZ(i, x * k, y * k * 0.62, z * k * 0.85); }
+  g.computeVertexNormals(); return (BL32.fallbackGeo = g);
+}
 function meatBits(at, dir, n, speed) {   // bits of meat flung with it (1.0.32's chunk, small)
-  if (!GR32.geo) return;
+  if (!GR32.geo && !fleshBitGeo()) return;
   for (let i = 0; i < n; i++) {
     if (BL32.bits.length >= BL32.MOST_BITS) BL32.bits.shift();
     const d = dir.clone().normalize().add(new V3(Math.random() - 0.5, Math.random() - 0.3, Math.random() - 0.5).multiplyScalar(0.9)).normalize();
@@ -12700,8 +12834,9 @@ function gore32Step(dt, cam) {
     if (C.k >= C.n) BL32.chains.splice(i, 1);
   }
   // bits of meat: fly, stick where they land (a little mark under them), shrink away
-  if (BL32.bits.length && GR32.geo && !BL32.bitMesh) {
-    const bm = new THREE.InstancedMesh(GR32.geo, GORE.chunkMat, BL32.MOST_BITS); bm.count = 0; bm.frustumCulled = false; bm.userData.keepGeo = true; scene.add(bm); BL32.bitMesh = bm;
+  if (BL32.bits.length && !BL32.bitMesh) {
+    BL32.bitScale = GR32.geo ? GR32.geoScale : 1;
+    const bm = new THREE.InstancedMesh(GR32.geo || fleshBitGeo(), GORE.chunkMat, BL32.MOST_BITS); bm.count = 0; bm.frustumCulled = false; bm.userData.keepGeo = true; scene.add(bm); BL32.bitMesh = bm;
   }
   if (BL32.bitMesh) {
     let n = 0; const st = new V3(), dq = new Q();
@@ -12713,7 +12848,7 @@ function gore32Step(dt, cam) {
       if (hit) { b.p.copy(hit.point).addScaledVector(hit.normal, b.s * 0.5); b.stuck = true; splat(hit.point, hit.normal, 0.05 + b.s * 4, null, b.v); }
       else { b.p.add(st); const a = b.w.length(); if (a > 1e-4) b.q.premultiply(dq.setFromAxisAngle(b.w.clone().divideScalar(a), a * dt)); }
     }
-    for (const b of BL32.bits) { const k = b.t > 18 ? Math.max(0.01, (20 - b.t) / 2) : 1; _M.compose(b.p, b.q, _s.setScalar(b.s * k * GR32.geoScale)); BL32.bitMesh.setMatrixAt(n++, _M); }
+    for (const b of BL32.bits) { const k = b.t > 18 ? Math.max(0.01, (20 - b.t) / 2) : 1; _M.compose(b.p, b.q, _s.setScalar(b.s * k * (BL32.bitScale || GR32.geoScale))); BL32.bitMesh.setMatrixAt(n++, _M); }
     BL32.bitMesh.count = n; BL32.bitMesh.instanceMatrix.needsUpdate = true;
   }
   // clouds: spread and thin out
