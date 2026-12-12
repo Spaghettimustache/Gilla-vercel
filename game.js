@@ -9429,12 +9429,32 @@ function updateTheater(dt) {
   theaterFrameStep(); theaterVRStep(); theaterKbStep();
 }
 
-// ===== RUSSIAN ROULETTE (a card room off the movie theater: the neon door at the back). Up to 8 gorillas stand round
-//       a green table under one lamp; a revolver floats to whoever's turn it is. Shoot yourself (a click earns a star)
-//       or spend a star to shoot someone else; a bang knocks that gorilla out. Last one standing wins bolts. The game
-//       server holds the gun (where the bullet is, whose turn); this draws the room, the gun, the board and your buttons.
+// ===== RUSSIAN ROULETTE (a card room off the movie theater: the neon door at the back). Up to 8 gorillas round a
+//       green table under one lamp. The revolver spins on the table to pick who goes first, then floats to whoever's
+//       turn it is. Use items, then shoot yourself (a click earns a star) or spend a star to shoot someone else; a bang
+//       knocks that gorilla out. Last one standing wins bolts. The game server holds the gun (where the bullet is, whose
+//       turn, the items); this draws the room, the gun, the boards, the drama and your buttons.
+// ---- the items (dealt 2 each at the start, +1 to everyone left after each knockout; up to 4; used on your turn)
+const RR_ITEM = {
+  peek: { name: 'MAGNIFIER', tip: 'SEE IF THE NEXT PULL IS LIVE', col: '#7ad7ff' },
+  spin: { name: 'RESPIN', tip: 'SPIN THE CYLINDER: ODDS BACK TO 1 IN 6', col: '#c58aff' },
+  cuffs: { name: 'HANDCUFFS', tip: 'THE NEXT PLAYER LOSES THEIR TURN', col: '#c9c9d6' },
+  shield: { name: 'SHIELD', tip: 'BLOCKS THE NEXT BULLET THAT HITS YOU', col: '#5aa8ff' },
+  free: { name: 'FREE SHOT', tip: 'SHOOT SOMEONE ELSE WITHOUT A STAR', col: '#ff8a4a' },
+  banana: { name: 'BANANA', tip: 'RACK THE GUN: THE NEXT ROUND FLIES OUT', col: '#ffd84a' },
+};
+function rrIcon(g, it, cx, cy, s, col) {   // a small drawn icon for each item
+  g.save(); g.translate(cx, cy); g.scale(s / 100, s / 100); g.lineCap = 'round'; g.lineJoin = 'round'; g.strokeStyle = col; g.fillStyle = col; g.lineWidth = 9;
+  if (it === 'peek') { g.beginPath(); g.arc(-8, -8, 26, 0, 7); g.stroke(); g.lineWidth = 13; g.beginPath(); g.moveTo(12, 12); g.lineTo(34, 34); g.stroke(); g.globalAlpha = 0.3; g.beginPath(); g.arc(-8, -8, 20, 0, 7); g.fill(); }
+  else if (it === 'spin') { g.beginPath(); g.arc(0, 0, 28, -0.4, 4.6); g.stroke(); g.beginPath(); g.moveTo(26, -28); g.lineTo(30, -6); g.lineTo(8, -10); g.closePath(); g.fill(); for (let k = 0; k < 6; k++) { g.beginPath(); g.arc(Math.cos(k * 1.047) * 12, Math.sin(k * 1.047) * 12, 4, 0, 7); g.fill(); } }
+  else if (it === 'cuffs') { g.beginPath(); g.arc(-17, 6, 17, 0, 7); g.stroke(); g.beginPath(); g.arc(17, 6, 17, 0, 7); g.stroke(); g.lineWidth = 7; g.beginPath(); g.moveTo(-4, -16); g.lineTo(4, -24); g.moveTo(4, -16); g.lineTo(-4, -24); g.stroke(); }
+  else if (it === 'shield') { g.beginPath(); g.moveTo(0, -34); g.lineTo(28, -22); g.quadraticCurveTo(28, 18, 0, 36); g.quadraticCurveTo(-28, 18, -28, -22); g.closePath(); g.globalAlpha = 0.35; g.fill(); g.globalAlpha = 1; g.stroke(); }
+  else if (it === 'free') { g.beginPath(); g.arc(0, 0, 26, 0, 7); g.stroke(); g.beginPath(); g.arc(0, 0, 10, 0, 7); g.fill(); g.lineWidth = 6; g.beginPath(); for (const [x, y] of [[0, -36], [0, 36], [-36, 0], [36, 0]]) { g.moveTo(x * 0.55, y * 0.55); g.lineTo(x, y); } g.stroke(); }
+  else if (it === 'banana') { g.lineWidth = 3; g.beginPath(); g.moveTo(-30, -18); g.quadraticCurveTo(-26, 30, 30, 22); g.quadraticCurveTo(-6, 14, -18, -24); g.closePath(); g.fill(); g.fillStyle = '#5a3a10'; g.beginPath(); g.arc(-24, -22, 5, 0, 7); g.fill(); }
+  g.restore();
+}
 const RR = { O: null, root: null, col: null, inside: false, st: { phase: 'lobby', players: [] }, stAt: 0, seat: -1, gun: null, drum: null, flash: null,
-  boardTex: null, tags: [], rings: [], panel: null, panelTex: null, slots: [], lastN: 0, anim: null, fog: null, told: false, pressAt: 0, beatAt: 0, shownKey: '', panelKey: '', sitTex: null, sitKey: '' };
+  boardTex: null, tags: [], rings: [], panel: null, panelTex: null, slots: [], lastN: 0, itemN: 0, introN: 0, intro: null, peek: null, fx: [], amb: null, anim: null, fog: null, told: false, pressAt: 0, beatAt: 0, shownKey: '', panelKey: '', sitTex: null, sitKey: '' };
 const RR_SPOT = 3.0, RR_TABLE = 2.3, RR_TOP = 0.95;
 function rrOrigin() { const s = META.spawn.pos; return new V3(s[0] - 2600, s[1] + 30, s[2] - 2600); }
 function rrHere(p) { if (!RR.root) return false; const l = p.clone().sub(RR.O); return Math.abs(l.x) < 8.3 && Math.abs(l.z) < 8.3 && l.y > -3 && l.y < 8; }
@@ -9459,7 +9479,28 @@ function rrSound(kind) {   // made on the spot: a bang, a click, the cylinder sp
     else if (kind === 'spin') { for (let i = 0; i < 14; i++) noise(0.012, 1, 0.5, 4200, 'highpass', t + i * 0.035 * (1 + i * 0.06)); }
     else if (kind === 'cock') { noise(0.03, 1, 0.8, 2500, 'bandpass'); noise(0.03, 1, 0.7, 1500, 'bandpass', t + 0.09); }
     else if (kind === 'beat') { tone(70, 45, 0.16, 0.7); tone(70, 45, 0.14, 0.5, t + 0.2); }
-    else if (kind === 'win') { [523, 659, 784, 1047].forEach((f, i) => tone(f, f, 0.25, 0.25, t + i * 0.12, 'triangle')); }
+    else if (kind === 'win') { [523, 659, 784, 1047, 784, 1047].forEach((f, i) => tone(f, f, i > 3 ? 0.5 : 0.25, 0.25, t + i * 0.12, 'triangle')); }
+    else if (kind === 'out') { [392, 370, 349, 294].forEach((f, i) => tone(f, f * 0.97, i === 3 ? 0.7 : 0.28, 0.16, t + 0.5 + i * 0.3, 'sawtooth')); }
+    else if (kind === 'shield') { tone(400, 1600, 0.35, 0.35, t, 'triangle'); tone(800, 2400, 0.3, 0.2, t + 0.05, 'sine'); }
+    else if (kind === 'peek') { tone(1200, 1800, 0.12, 0.2, t, 'sine'); tone(1800, 1200, 0.12, 0.2, t + 0.13, 'sine'); }
+    else if (kind === 'cuffs') { for (let i = 0; i < 4; i++) noise(0.05, 2, 0.6, 3500 + i * 400, 'bandpass', t + i * 0.07); }
+    else if (kind === 'banana') { noise(0.03, 1, 0.8, 2500, 'bandpass'); noise(0.03, 1, 0.7, 1500, 'bandpass', t + 0.1); tone(900, 300, 0.25, 0.25, t + 0.15, 'triangle'); }
+    else if (kind === 'item') { tone(660, 990, 0.12, 0.2, t, 'triangle'); }
+    else if (kind === 'gasp') { noise(0.6, 1.5, 0.25, 900, 'bandpass'); }
+    else if (kind === 'tick') { noise(0.012, 1, 0.5, 5000, 'highpass'); }
+  } catch { }
+}
+function rrAmbience(on) {   // the room's hum: a low drone and old-record crackle
+  try {
+    if (on && !RR.amb) {
+      const A = audio, out = A.createGain(); out.gain.value = 0; out.connect(A.destination); out.gain.linearRampToValueAtTime(1, A.currentTime + 2);
+      const lp = A.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 260; lp.connect(out);
+      const oscs = [55, 82.4, 110.5].map((f, i) => { const o = A.createOscillator(), g = A.createGain(); o.type = i ? 'sine' : 'triangle'; o.frequency.value = f; g.gain.value = [0.05, 0.03, 0.015][i]; o.connect(g); g.connect(lp); o.start(); return o; });
+      const n = A.createBuffer(1, A.sampleRate * 3, A.sampleRate), d = n.getChannelData(0);
+      for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * 0.012 + (Math.random() < 0.0006 ? (Math.random() * 2 - 1) * 0.5 : 0);
+      const cr = A.createBufferSource(), hp = A.createBiquadFilter(), cg = A.createGain(); cr.buffer = n; cr.loop = true; hp.type = 'highpass'; hp.frequency.value = 1500; cg.gain.value = 0.5; cr.connect(hp); hp.connect(cg); cg.connect(out); cr.start();
+      RR.amb = { out, nodes: [...oscs, cr] };
+    } else if (!on && RR.amb) { const a = RR.amb; RR.amb = null; a.out.gain.linearRampToValueAtTime(0, audio.currentTime + 0.8); setTimeout(() => { for (const n of a.nodes) try { n.stop(); } catch { } }, 1000); }
   } catch { }
 }
 function buildRoulette() {
@@ -9516,11 +9557,65 @@ function buildRoulette() {
     const b = new THREE.Mesh(new THREE.SphereGeometry(0.09, 10, 8), glow(0xffd9a0)); b.position.set(x, 3.6, z); root.add(b);
     const h = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 1.9), add('rgba(255,180,110,0.8)', 'rgba(255,120,60,0)')); h.position.set(x + Math.sign(-x) * (Math.abs(x) > 8 ? 0.02 : 0), 3.7, z + Math.sign(-z) * (Math.abs(z) > 8 ? 0.02 : 0)); h.rotation.y = ry; h.material.opacity = 0.6; root.add(h);
   }
+  // a round rug under the table; chips, cards and a glass on the felt
+  const rug = new THREE.Mesh(new THREE.CircleGeometry(4.2, 64), new THREE.MeshBasicMaterial({ map: lavaCanvasTex(512, 512, (g, w, h) => {
+    g.fillStyle = '#3a0a12'; g.fillRect(0, 0, w, h); g.strokeStyle = '#d6a64a'; g.lineWidth = 10; g.beginPath(); g.arc(256, 256, 245, 0, 7); g.stroke(); g.lineWidth = 4; g.beginPath(); g.arc(256, 256, 225, 0, 7); g.stroke();
+    for (let i = 0; i < 32; i++) { const a = i / 32 * 6.283; g.fillStyle = i % 2 ? '#d6a64a' : '#8a1a2a'; g.beginPath(); g.arc(256 + Math.cos(a) * 235, 256 + Math.sin(a) * 235, 5, 0, 7); g.fill(); }
+    for (let i = 0; i < 3000; i++) { g.fillStyle = 'rgba(0,0,0,0.12)'; g.fillRect(Math.random() * w, Math.random() * h, 2, 2); }
+  }), fog: true }));
+  rug.rotation.x = -Math.PI / 2; rug.position.y = 0.006; root.add(rug);
+  const chipCols = [0xc0283c, 0x2a6cff, 0x1e1e22, 0x2fa65a, 0xf0f0f0];
+  const chipG = [], chipM = [];
+  for (let i = 0; i < 8; i++) {
+    const a = rrAng(i) + 0.32, r0 = 1.55, n = 3 + (i * 7) % 5;
+    for (let k = 0; k < n; k++) { const c = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.018, 16), plain(chipCols[(i + k) % 5])); c.position.set(Math.sin(a) * r0, RR_TOP + 0.01 + k * 0.019, Math.cos(a) * r0); root.add(c); }
+  }
+  const cards = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.05, 0.23), new THREE.MeshBasicMaterial({ map: lavaCanvasTex(64, 96, (g, w, h) => { g.fillStyle = '#8a1424'; g.fillRect(0, 0, w, h); g.strokeStyle = '#f0e0c0'; g.lineWidth = 3; g.strokeRect(5, 5, w - 10, h - 10); g.beginPath(); for (let y = 10; y < h; y += 10) { g.moveTo(8, y); g.lineTo(w - 8, y + 8); } g.stroke(); }), fog: true }));
+  cards.position.set(0.95, RR_TOP + 0.025, -0.55); cards.rotation.y = 0.4; root.add(cards);
+  const glass = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.04, 0.11, 14), new THREE.MeshBasicMaterial({ color: 0xffd07a, transparent: true, opacity: 0.55, fog: true })); glass.position.set(-0.9, RR_TOP + 0.055, 0.7); root.add(glass);
+  // eight leather armchairs round the table (you stand at your place; the chair's behind you)
+  const leather = plain(0x4a1a12), chairWood = plain(0x24120a), chairGeos = { seat: [], back: [], arm: [], leg: [] };
+  for (let i = 0; i < 8; i++) {
+    const a = rrAng(i), m4 = new THREE.Matrix4().makeRotationY(a).setPosition(Math.sin(a) * 3.45, 0, Math.cos(a) * 3.45);
+    chairGeos.seat.push(new THREE.BoxGeometry(0.75, 0.16, 0.62).translate(0, 0.46, -0.05).applyMatrix4(m4));
+    chairGeos.back.push(new THREE.BoxGeometry(0.75, 0.85, 0.16).translate(0, 0.95, 0.24).applyMatrix4(m4));
+    chairGeos.back.push(new THREE.CylinderGeometry(0.38, 0.38, 0.16, 16, 1, false, -Math.PI / 2, Math.PI).rotateX(Math.PI / 2).translate(0, 1.37, 0.24).applyMatrix4(m4));
+    for (const sx of [-1, 1]) { chairGeos.arm.push(new THREE.BoxGeometry(0.12, 0.28, 0.62).translate(sx * 0.42, 0.66, -0.02).applyMatrix4(m4)); for (const sz of [-1, 1]) chairGeos.leg.push(new THREE.CylinderGeometry(0.03, 0.025, 0.38, 8).translate(sx * 0.32, 0.19, -0.05 + sz * 0.24).applyMatrix4(m4)); }
+  }
+  root.add(new THREE.Mesh(theaterMerge(chairGeos.seat), leather), new THREE.Mesh(theaterMerge(chairGeos.back), leather), new THREE.Mesh(theaterMerge(chairGeos.arm), leather), new THREE.Mesh(theaterMerge(chairGeos.leg), chairWood));
+  // a bar along the right-hand wall: counter, shelves of glowing bottles; the Hall of Fame over it
+  box(0.8, 1.15, 6, 7.7, 0.575, 0, mat(planks, 1, 3)); box(0.9, 0.06, 6.1, 7.68, 1.18, 0, GOLD, false);
+  for (const y of [2.5, 3.2]) box(0.3, 0.04, 5.4, 8.12, y, 0, mat(planks, 1, 3), false);
+  const bottleCols = [0x3dff8a, 0xff5a66, 0xffd45a, 0x7ad7ff, 0xc58aff, 0xff9a3a];
+  for (const y of [2.52, 3.22]) for (let z = -2.5; z <= 2.5; z += 0.36) {
+    const c = bottleCols[Math.floor(Math.abs(z * 7 + y * 3)) % 6], b = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.07, 0.3, 10), new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 0.75, fog: true }));
+    b.position.set(8.12, y + 0.17, z); root.add(b); const nk = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.03, 0.1, 8), b.material); nk.position.set(8.12, y + 0.37, z); root.add(nk);
+  }
+  const barGlow = new THREE.Mesh(new THREE.PlaneGeometry(6, 1.6), add('rgba(255,170,90,0.5)', 'rgba(255,120,60,0)')); barGlow.position.set(8.26, 2.9, 0); barGlow.rotation.y = -Math.PI / 2; barGlow.material.opacity = 0.5; root.add(barGlow);
+  RR.hallTex = rrTex(1024, 640);
+  const hall = new THREE.Mesh(new THREE.PlaneGeometry(4.4, 2.75), new THREE.MeshBasicMaterial({ map: RR.hallTex, fog: false })); hall.position.set(8.2, 5.1, 0); hall.rotation.y = -Math.PI / 2; root.add(hall);
+  box(0.06, 2.85, 4.5, 8.25, 5.1, 0, GOLD, false);
+  // spotlights from the ceiling: one on whoever's turn it is, one (red) on whoever's being aimed at
+  const spot = (c) => { const m = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.8, 7.0, 28, 1, true), new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false }));
+    const pool = new THREE.Mesh(new THREE.CircleGeometry(0.8, 32), add('rgba(255,255,255,0.9)', 'rgba(255,255,255,0)')); pool.rotation.x = -Math.PI / 2; pool.material.color.setHex(c); pool.material.opacity = 0; root.add(m, pool); return { m, pool, at: new V3(), on: 0 }; };
+  RR.spotA = spot(0xd8ffe8); RR.spotB = spot(0xff4a58); RR.spotW = spot(0xffd45a);
+  // confetti for the winner; smoke from the barrel; a red flash for whoever's hit (round your head, so VR sees it too)
+  const CN = 260, cp = new Float32Array(CN * 3), cc = new Float32Array(CN * 3); RR.confV = new Float32Array(CN * 3);
+  for (let i = 0; i < CN; i++) { const c = new THREE.Color().setHSL(Math.random(), 0.9, 0.6); cc.set([c.r, c.g, c.b], i * 3); }
+  RR.conf = new THREE.Points(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(cp, 3)).setAttribute('color', new THREE.BufferAttribute(cc, 3)), new THREE.PointsMaterial({ size: 0.07, vertexColors: true, fog: false }));
+  RR.conf.visible = false; RR.conf.frustumCulled = false; root.add(RR.conf);
+  const SN = 40; RR.smokeV = new Float32Array(SN * 4);
+  RR.smoke = new THREE.Points(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(SN * 3), 3)), new THREE.PointsMaterial({ size: 0.25, color: 0xbfbfbf, transparent: true, opacity: 0.35, depthWrite: false, fog: false, map: lavaCanvasTex(64, 64, (g) => { const gr = g.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, 'rgba(255,255,255,0.9)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(0, 0, 64, 64); }) }));
+  RR.smoke.visible = false; RR.smoke.frustumCulled = false; root.add(RR.smoke);
+  RR.hurt = new THREE.Mesh(new THREE.SphereGeometry(0.3, 16, 12), new THREE.MeshBasicMaterial({ color: 0xff0010, transparent: true, opacity: 0, side: THREE.BackSide, depthTest: false, depthWrite: false, fog: false })); RR.hurt.renderOrder = 999; RR.hurt.visible = false; scene.add(RR.hurt);
+  RR.bubble = new THREE.Mesh(new THREE.SphereGeometry(0.6, 24, 16), new THREE.MeshBasicMaterial({ color: 0x5aa8ff, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, fog: false })); RR.bubble.visible = false; root.add(RR.bubble);
+  RR.nana = new THREE.Mesh(new THREE.TorusGeometry(0.09, 0.025, 8, 16, Math.PI * 0.9), plain(0xffd84a)); RR.nana.visible = false; root.add(RR.nana);
+  RR.bulb = bulb; RR.cone = cone;
   // a place for each of 8: a ring on the floor, a name tag over it
   for (let i = 0; i < 8; i++) {
     const p = rrSpot(i).sub(O);
     const ring = new THREE.Mesh(new THREE.RingGeometry(0.42, 0.52, 40), new THREE.MeshBasicMaterial({ color: 0x5a4a2a, transparent: true, opacity: 0.8, side: THREE.DoubleSide, fog: false })); ring.rotation.x = -Math.PI / 2; ring.position.set(p.x, 0.012, p.z); root.add(ring); RR.rings.push(ring);
-    const t = rrTex(512, 192), tag = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, transparent: true, depthWrite: false, fog: false })); tag.scale.set(1.3, 0.49, 1); tag.position.set(p.x, 2.55, p.z); root.add(tag); RR.tags.push({ tag, t, key: '' });
+    const t = rrTex(512, 256), tag = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, transparent: true, depthWrite: false, fog: false })); tag.scale.set(1.3, 0.65, 1); tag.position.set(p.x, 2.6, p.z); root.add(tag); RR.tags.push({ tag, t, key: '' });
   }
   // the scoreboard: four faces, hanging over the lamp
   RR.boardTex = rrTex(1024, 640);
@@ -9543,14 +9638,16 @@ function buildRoulette() {
   gun.scale.setScalar(1.7); gun.position.set(0, RR_TOP + 0.08, 0); root.add(gun);
   // signs: the name in red neon, the rules, the door back to the theater, and a SIT / LEAVE panel by it
   const name = theaterSign('RUSSIAN ROULETTE', 'LAST GORILLA STANDING WINS', 7, '#ff3b4a'); name.position.set(0, 4.6, -8.27); root.add(name);
-  const rules = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 2.4), new THREE.MeshBasicMaterial({ map: lavaCanvasTex(680, 480, (g, w, h) => {
+  const rules = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 3.4), new THREE.MeshBasicMaterial({ map: lavaCanvasTex(680, 680, (g, w, h) => {
     g.fillStyle = '#0d0709'; g.fillRect(0, 0, w, h); g.strokeStyle = '#d6a64a'; g.lineWidth = 8; g.strokeRect(6, 6, w - 12, h - 12);
     g.fillStyle = '#ff5a66'; g.font = '900 44px sans-serif'; g.textAlign = 'center'; g.fillText('HOW TO PLAY', w / 2, 60);
     g.fillStyle = '#f1e6d0'; g.font = 'bold 24px sans-serif'; g.textAlign = 'left';
-    ['UP TO 8 GORILLAS. STARTS 20 S AFTER THE 2ND SITS.', 'ONE REVOLVER: 6 CHAMBERS, 1 BULLET.', 'YOUR TURN (15 S):', '  • SHOOT YOURSELF: A CLICK EARNS 1 STAR', '  • OR SPEND 1 STAR TO SHOOT SOMEONE ELSE', 'BANG = OUT. THE GUN IS RELOADED AND SPUN.', 'TOO SLOW? IT GOES OFF AT YOU.', 'LAST GORILLA STANDING WINS 500 BOLTS!']
-      .forEach((l, i) => g.fillText(l, 34, 118 + i * 44));
+    ['UP TO 8. STARTS 20 S AFTER THE 2ND SITS DOWN.', 'ONE REVOLVER: 6 CHAMBERS, 1 BULLET.', 'YOUR TURN (15 S): USE ITEMS, THEN', '  • SHOOT YOURSELF: A CLICK = 1 STAR', '  • OR SPEND 1 STAR TO SHOOT SOMEONE', 'BANG = OUT. RELOAD, SPIN, +1 ITEM EACH.', 'TOO SLOW? IT GOES OFF AT YOU.', 'LAST ONE STANDING WINS 500 BOLTS!']
+      .forEach((l, i) => g.fillText(l, 34, 112 + i * 40));
+    g.fillStyle = '#ffd45a'; g.font = '900 30px sans-serif'; g.textAlign = 'center'; g.fillText('ITEMS', w / 2, 448);
+    Object.entries(RR_ITEM).forEach(([k, v], i) => { const x = 34 + (i % 2) * 316, y = 470 + Math.floor(i / 2) * 64; rrIcon(g, k, x + 26, y + 26, 46, v.col); g.textAlign = 'left'; g.fillStyle = v.col; g.font = '900 20px sans-serif'; g.fillText(v.name, x + 58, y + 16); g.fillStyle = '#d8cbb0'; g.font = 'bold 14px sans-serif'; g.fillText(v.tip, x + 58, y + 40); });
   }), fog: false }));
-  rules.position.set(-8.27, 3.6, 0); rules.rotation.y = Math.PI / 2; root.add(rules);
+  rules.position.set(-8.27, 3.7, 0); rules.rotation.y = Math.PI / 2; root.add(rules);
   box(1.6, 2.6, 0.1, 0, 1.3, 8.25, mat(planks, 1, 2), false); box(1.8, 0.08, 0.14, 0, 2.64, 8.25, GOLD, false);
   const exit = theaterSign('EXIT', 'TAP: BACK TO THE MOVIE THEATER', 2.4, '#4aff7a'); exit.position.set(0, 3.25, 8.27); exit.rotation.y = Math.PI; root.add(exit);
   theaterTap(exit, 2.4, 2.4 * 300 / 1024, () => rrExit());
@@ -9558,15 +9655,17 @@ function buildRoulette() {
   const sit = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 0.6), new THREE.MeshBasicMaterial({ map: RR.sitTex, fog: false })); sit.position.set(2.3, 1.5, 8.27); sit.rotation.y = Math.PI; root.add(sit);
   box(1.32, 0.72, 0.04, 2.3, 1.5, 8.29, GOLD, false);
   theaterTap(sit, 1.2, 0.6, () => rrToggleSeat());
-  // your buttons on your turn: a panel over the table's edge in front of you (shoot yourself, or someone else)
-  RR.panelTex = rrTex(640, 760);
-  RR.panel = new THREE.Mesh(new THREE.PlaneGeometry(0.8, 0.95), new THREE.MeshBasicMaterial({ map: RR.panelTex, transparent: true, depthTest: false, fog: false, side: THREE.DoubleSide })); RR.panel.renderOrder = 994; RR.panel.visible = false; root.add(RR.panel);
-  for (let i = 0; i < 8; i++) {
-    const y0 = 120 + i * 78, lb = new THREE.Box3(new V3(-0.4 + 0.03, 0.95 / 2 - (y0 + 70) / 760 * 0.95, -0.04), new V3(0.4 - 0.03, 0.95 / 2 - y0 / 760 * 0.95, 0.07)), inv = new THREE.Matrix4(), m = RR.panel;
+  // your buttons on your turn: a panel over the table's edge in front of you (items on top, then who to shoot)
+  RR.panelTex = rrTex(640, 940);
+  const PW = 0.8, PH = 0.8 * 940 / 640;
+  RR.panel = new THREE.Mesh(new THREE.PlaneGeometry(PW, PH), new THREE.MeshBasicMaterial({ map: RR.panelTex, transparent: true, depthTest: false, fog: false, side: THREE.DoubleSide })); RR.panel.renderOrder = 994; RR.panel.visible = false; root.add(RR.panel);
+  const zone = (x0, y0, x1, y1, fn) => {
+    const lb = new THREE.Box3(new V3(x0 / 640 * PW - PW / 2, PH / 2 - y1 / 940 * PH, -0.04), new V3(x1 / 640 * PW - PW / 2, PH / 2 - y0 / 940 * PH, 0.07)), inv = new THREE.Matrix4(), m = RR.panel;
     const loc = () => { m.updateMatrixWorld(true); return inv.copy(m.matrixWorld).invert(); };
-    poke32({ has: q => m.visible && lb.containsPoint(q.clone().applyMatrix4(loc())), ray: (o, d) => { if (!m.visible) return -1; const r = new THREE.Ray(o.clone(), d.clone()).applyMatrix4(loc()), hit = r.intersectBox(lb, new V3()); return hit ? hit.distanceTo(r.origin) : -1; } },
-      () => rrShoot(i), 0.5, 0.2).top = true;
-  }
+    poke32({ has: q => m.visible && lb.containsPoint(q.clone().applyMatrix4(loc())), ray: (o, d) => { if (!m.visible) return -1; const r = new THREE.Ray(o.clone(), d.clone()).applyMatrix4(loc()), hit = r.intersectBox(lb, new V3()); return hit ? hit.distanceTo(r.origin) : -1; } }, fn, 0.45, 0.2).top = true;
+  };
+  for (let k = 0; k < 4; k++) zone(24 + k * 150, 108, 24 + k * 150 + 142, 228, () => rrUseItem(k));
+  for (let i = 0; i < 8; i++) zone(24, 278 + i * 78, 616, 278 + i * 78 + 70, () => rrShoot(i));
   colCells.set('roulette:room', RR.col = lavaCol(coll));
   return root;
 }
@@ -9579,32 +9678,59 @@ function rrDrawBoard() {
   else if (S.phase === 'countdown') { line = 'STARTING IN ' + rrLeft(S.startsLeft); sub = ps.length + ' / 8 AT THE TABLE · MORE CAN STILL SIT DOWN'; col = '#ffd45a'; }
   else if (S.phase === 'play') {
     const t = rrBy(S.turn), L = S.last;
-    if (S.turn && t) { line = (t[0] === myId ? 'YOUR' : t[1].toUpperCase() + "'S") + ' TURN · ' + rrLeft(S.turnLeft) + 's'; col = t[0] === myId ? '#5aff9a' : '#ffffff'; }
+    if (S.intro) { line = 'SPINNING TO PICK WHO GOES FIRST...'; col = '#ffd45a'; }
+    else if (S.turn && t) { line = (t[0] === myId ? 'YOUR' : t[1].toUpperCase() + "'S") + ' TURN · ' + rrLeft(S.turnLeft) + 's'; col = t[0] === myId ? '#5aff9a' : '#ffffff'; }
     else if (L) { const a = rrBy(L.by), b = rrBy(L.target); line = L.bang ? 'BANG! ' + (b ? b[1].toUpperCase() : '?') + ' IS OUT' : '*CLICK* ' + (b ? b[1].toUpperCase() : '') + ' IS SAFE'; col = L.bang ? '#ff4a58' : '#9fdcff'; }
     sub = 'PULL ' + ((S.pulls || 0) + 1) + ' OF 6 SINCE THE SPIN · ODDS 1 IN ' + Math.max(1, 6 - (S.pulls || 0));
   } else if (S.phase === 'over') { const w = rrBy(S.winner); line = w ? (w[0] === myId ? 'YOU WIN!' : w[1].toUpperCase() + ' WINS!') : 'NOBODY WINS'; sub = '+' + (S.prize || 500) + ' BOLTS · NEXT GAME SOON'; col = '#ffd45a'; }
-  g.fillStyle = col; g.font = '900 50px sans-serif'; g.fillText(line, W / 2, 150); g.fillStyle = '#b9a98c'; g.font = 'bold 26px sans-serif'; g.fillText(sub, W / 2, 205);
+  g.fillStyle = col; g.font = '900 50px sans-serif'; g.fillText(line, W / 2, 140); g.fillStyle = '#b9a98c'; g.font = 'bold 24px sans-serif'; g.fillText(sub, W / 2, 186);
+  if (S.phase === 'play') for (let k = 0; k < 6; k++) {   // the cylinder: spent chambers grey, the rest could be it
+    const x = W / 2 - 125 + k * 50, y = 222, spent = k < (S.pulls || 0);
+    g.beginPath(); g.arc(x, y, 16, 0, 7); g.fillStyle = spent ? '#2a2428' : '#ffd45a'; g.fill(); g.strokeStyle = spent ? '#4a4046' : '#fff1b0'; g.lineWidth = 3; g.stroke();
+    if (spent) { g.strokeStyle = '#6a5a60'; g.beginPath(); g.moveTo(x - 8, y - 8); g.lineTo(x + 8, y + 8); g.stroke(); } else { g.fillStyle = '#7a5a1a'; g.font = '900 18px sans-serif'; g.fillText('?', x, y + 1); }
+  }
   for (let i = 0; i < 8; i++) {
-    const p = ps.find(q => q[2] === i), x = 40 + (i % 2) * 482, y = 245 + Math.floor(i / 2) * 92;
+    const p = ps.find(q => q[2] === i), x = 40 + (i % 2) * 482, y = 252 + Math.floor(i / 2) * 90;
     g.fillStyle = p ? (p[0] === S.turn ? '#14402a' : '#1a1216') : '#100c0e'; g.beginPath(); g.roundRect(x, y, 462, 80, 12); g.fill();
     g.textAlign = 'left'; g.fillStyle = '#d6a64a'; g.font = '900 34px sans-serif'; g.fillText(String(i + 1), x + 18, y + 42);
     if (!p) { g.fillStyle = '#4c4046'; g.font = 'bold 28px sans-serif'; g.fillText('EMPTY', x + 70, y + 42); continue; }
     const out = S.phase !== 'lobby' && S.phase !== 'countdown' && !p[3];
-    g.fillStyle = out ? '#6a5a60' : p[0] === myId ? '#5aff9a' : '#ffffff'; g.font = 'bold 32px sans-serif'; let n = p[1].toUpperCase(); while (g.measureText(n).width > 250 && n.length > 2) n = n.slice(0, -1); g.fillText(n, x + 70, y + 42);
+    g.fillStyle = out ? '#6a5a60' : p[0] === myId ? '#5aff9a' : '#ffffff'; g.font = 'bold 32px sans-serif'; let n = p[1].toUpperCase(); while (g.measureText(n).width > 175 && n.length > 2) n = n.slice(0, -1); g.fillText(n, x + 66, y + 42);
     if (out) { g.strokeStyle = '#ff4a58'; g.lineWidth = 4; g.beginPath(); g.moveTo(x + 66, y + 42); g.lineTo(x + 70 + g.measureText(n).width + 4, y + 42); g.stroke(); g.fillStyle = '#ff4a58'; g.textAlign = 'right'; g.font = '900 30px sans-serif'; g.fillText('OUT', x + 446, y + 42); }
-    else { g.textAlign = 'right'; g.fillStyle = '#ffd45a'; g.font = '900 30px sans-serif'; g.fillText(p[4] ? '★ ' + p[4] : '', x + 446, y + 42); }
+    else {
+      g.textAlign = 'right'; g.fillStyle = '#ffd45a'; g.font = '900 26px sans-serif'; g.fillText(p[4] ? '★' + p[4] : '', x + 450, y + 42);
+      const icons = [...(p[6] ? ['shield'] : []), ...(p[5] || [])].slice(0, 5);
+      icons.forEach((it, k) => rrIcon(g, it, x + 262 + k * 28, y + 42, 26, k === 0 && p[6] ? '#9fd0ff' : RR_ITEM[it].col));
+    }
   }
   if ((S.waiting || []).length) { g.textAlign = 'center'; g.fillStyle = '#8a7c88'; g.font = 'bold 22px sans-serif'; g.fillText((S.waiting.length) + ' WAITING FOR THE NEXT GAME', W / 2, 622); }
   RR.boardTex.needsUpdate = true;
 }
+function rrDrawHall() {
+  const g = RR.hallTex.image.getContext('2d'), W = 1024, H = 640, S = RR.st;
+  g.fillStyle = '#0b0709'; g.fillRect(0, 0, W, H); g.strokeStyle = '#d6a64a'; g.lineWidth = 10; g.strokeRect(5, 5, W - 10, H - 10);
+  g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#ffd45a'; g.shadowColor = '#ffb020'; g.shadowBlur = 18; g.font = '900 54px sans-serif'; g.fillText('♛ HALL OF FAME', W / 2, 56); g.shadowBlur = 0;
+  const hall = S.hall || [];
+  if (!hall.length) { g.fillStyle = '#6a5c64'; g.font = 'bold 28px sans-serif'; g.fillText('NO WINNERS YET: BE THE FIRST', W / 2, 160); }
+  hall.forEach(([n, w], i) => { const y = 112 + i * 42; g.textAlign = 'left'; g.fillStyle = i === 0 ? '#ffd45a' : i === 1 ? '#d8d8e0' : i === 2 ? '#d89a5a' : '#b9a98c'; g.font = '900 30px sans-serif'; g.fillText((i + 1) + '. ' + String(n).toUpperCase().slice(0, 18), 120, y); g.textAlign = 'right'; g.fillText(w + (w === 1 ? ' WIN' : ' WINS'), W - 120, y); });
+  g.strokeStyle = '#3a2a20'; g.lineWidth = 3; g.beginPath(); g.moveTo(60, 372); g.lineTo(W - 60, 372); g.stroke();
+  g.textAlign = 'center'; g.fillStyle = '#ff5a66'; g.font = '900 32px sans-serif'; g.fillText('LATELY', W / 2, 400);
+  (S.feed || []).slice(-5).reverse().forEach((f, i) => { g.fillStyle = i ? '#9a8c90' : '#f1e6d0'; g.font = (i ? 'bold 22px' : '900 25px') + ' sans-serif'; let t = String(f); while (g.measureText(t).width > W - 100 && t.length > 4) t = t.slice(0, -1); g.fillText(t, W / 2, 442 + i * 38); });
+  RR.hallTex.needsUpdate = true;
+}
 function rrDrawTag(i) {
   const T = RR.tags[i], S = RR.st, p = (S.players || []).find(q => q[2] === i), live = S.phase === 'play' || S.phase === 'over';
-  const out = p && live && !p[3], turn = p && S.turn === p[0], key = p ? [p[1], p[4], out, turn, S.winner === p[0]].join('|') : '';
+  const out = p && live && !p[3], turn = p && S.turn === p[0], key = p ? [p[1], p[4], out, turn, S.winner === p[0], (p[5] || []).join(), p[6], p[7], p[8]].join('|') : '';
   RR.rings[i].material.color.setHex(!p ? 0x3a3020 : out ? 0xff3344 : turn ? 0x3dff8a : S.winner === p[0] ? 0xffd45a : 0xd6a64a);
   RR.rings[i].material.opacity = turn ? 0.7 + 0.3 * Math.sin(clock.t * 6) : 0.85;
   if (key === T.key) return; T.key = key; T.tag.visible = !!p; if (!p) return;
-  const g = T.t.image.getContext('2d'); g.clearRect(0, 0, 512, 192);
+  const g = T.t.image.getContext('2d'); g.clearRect(0, 0, 512, 256);
   g.fillStyle = out ? 'rgba(60,8,14,0.85)' : turn ? 'rgba(10,60,30,0.9)' : 'rgba(12,8,10,0.85)'; g.beginPath(); g.roundRect(8, 8, 496, 176, 30); g.fill();
+  if (!out && ((p[5] || []).length || p[6] || p[7] || p[8])) {   // what they hold (everyone can see it), and what's on them
+    const icons = [...(p[5] || []).map(it => [it, RR_ITEM[it].col, false]), ...(p[6] ? [['shield', '#5aa8ff', true]] : []), ...(p[7] ? [['free', '#ff8a4a', true]] : []), ...(p[8] ? [['cuffs', '#ff5a66', true]] : [])];
+    const w = icons.length * 58 + 12; g.fillStyle = 'rgba(12,8,10,0.85)'; g.beginPath(); g.roundRect(256 - w / 2, 192, w, 60, 18); g.fill();
+    icons.forEach(([it, c, on], k) => { const x = 256 - w / 2 + 35 + k * 58; if (on) { g.strokeStyle = c; g.lineWidth = 4; g.beginPath(); g.arc(x, 222, 25, 0, 7); g.stroke(); } rrIcon(g, it, x, 222, 44, c); });
+  }
   g.strokeStyle = out ? '#ff4a58' : turn ? '#5aff9a' : '#d6a64a'; g.lineWidth = 6; g.stroke();
   g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = out ? '#ff8a94' : '#ffffff'; g.font = '900 54px sans-serif'; let n = p[1].toUpperCase(); while (g.measureText(n).width > 460 && n.length > 2) n = n.slice(0, -1); g.fillText(n, 256, 72);
   g.font = '900 40px sans-serif'; g.fillStyle = out ? '#ff4a58' : S.winner === p[0] ? '#ffd45a' : turn ? '#5aff9a' : '#ffd45a';
@@ -9621,19 +9747,27 @@ function rrDrawSit() {
 }
 function rrPanelSlots() {   // what each button on your panel does right now
   const S = RR.st, me = rrMe(); if (!me) return [];
-  const slots = [{ target: 'self', label: 'SHOOT YOURSELF', sub: 'A CLICK EARNS ★ 1 · ODDS 1 IN ' + Math.max(1, 6 - (S.pulls || 0)), ok: true }];
-  for (const p of (S.players || []).slice().sort((a, b) => a[2] - b[2])) if (p[0] !== myId && p[3]) slots.push({ target: p[0], label: 'SHOOT ' + p[1].toUpperCase(), sub: me[4] ? 'COSTS ★ 1 (YOU HAVE ' + me[4] + ')' : 'NEEDS ★ 1: SHOOT YOURSELF FIRST', ok: me[4] > 0 });
+  const pk = RR.peek && RR.peek.pulls === S.pulls && RR.peek.round === S.round ? (RR.peek.live ? ' · NEXT IS LIVE!' : ' · NEXT IS A BLANK') : '';
+  const slots = [{ target: 'self', label: 'SHOOT YOURSELF' + (me[6] ? ' (SHIELDED)' : ''), sub: 'A CLICK EARNS ★ 1 · ODDS 1 IN ' + Math.max(1, 6 - (S.pulls || 0)) + pk, ok: true }];
+  for (const p of (S.players || []).slice().sort((a, b) => a[2] - b[2])) if (p[0] !== myId && p[3]) slots.push({ target: p[0], label: 'SHOOT ' + p[1].toUpperCase() + (p[6] ? ' (SHIELDED)' : ''), sub: me[7] ? 'FREE SHOT!' : me[4] ? 'COSTS ★ 1 (YOU HAVE ' + me[4] + ')' : 'NEEDS ★ 1: SHOOT YOURSELF FIRST', ok: me[7] || me[4] > 0 });
   return slots;
 }
 function rrDrawPanel() {
-  const S = RR.st, slots = RR.slots = rrPanelSlots(), me = rrMe(), left = rrLeft(S.turnLeft), key = JSON.stringify([slots.map(s => [s.label, s.ok]), left, me && me[4], RR.flashSlot, clock.t < RR.flashUntil]);
+  const S = RR.st, slots = RR.slots = rrPanelSlots(), me = rrMe(), left = rrLeft(S.turnLeft), items = (me && me[5]) || [], key = JSON.stringify([slots.map(s => [s.label, s.sub, s.ok]), left, me && me[4], items, me && me[6], me && me[7], RR.flashSlot, clock.t < RR.flashUntil]);
   if (key === RR.panelKey) return; RR.panelKey = key;
-  const g = RR.panelTex.image.getContext('2d'); g.clearRect(0, 0, 640, 760);
-  g.fillStyle = 'rgba(8,6,8,0.94)'; g.beginPath(); g.roundRect(0, 0, 640, 760, 26); g.fill(); g.strokeStyle = '#5aff9a'; g.lineWidth = 8; g.stroke();
+  const g = RR.panelTex.image.getContext('2d'); g.clearRect(0, 0, 640, 940);
+  g.fillStyle = 'rgba(8,6,8,0.94)'; g.beginPath(); g.roundRect(0, 0, 640, 940, 26); g.fill(); g.strokeStyle = '#5aff9a'; g.lineWidth = 8; g.stroke();
+  for (let k = 0; k < 4; k++) {   // your items
+    const it = items[k], x = 24 + k * 150, lit = RR.flashSlot === 'i' + k && clock.t < RR.flashUntil, dis = it && ((it === 'shield' && me[6]) || (it === 'free' && me[7]));
+    g.fillStyle = lit ? '#5aff9a' : it ? '#16141c' : '#0d0b0e'; g.beginPath(); g.roundRect(x, 108, 142, 120, 14); g.fill(); g.strokeStyle = it ? (dis ? '#3a3036' : RR_ITEM[it].col) : '#241e22'; g.lineWidth = 4; g.stroke();
+    if (it) { rrIcon(g, it, x + 71, 152, 58, dis ? '#4a4046' : RR_ITEM[it].col); g.fillStyle = lit ? '#04140b' : dis ? '#5a4c54' : '#ffffff'; g.font = '900 17px sans-serif'; g.textAlign = 'center'; g.fillText(RR_ITEM[it].name, x + 71, 210); }
+    else { g.fillStyle = '#2e262a'; g.font = 'bold 16px sans-serif'; g.textAlign = 'center'; g.fillText('EMPTY', x + 71, 170); }
+  }
+  g.fillStyle = '#8a7c88'; g.font = 'bold 17px sans-serif'; g.textAlign = 'center'; g.fillText(items.length ? 'TAP AN ITEM TO USE IT (+4 S) · THEN SHOOT:' : 'NO ITEMS: YOU GET ONE AFTER EACH KNOCKOUT', 320, 252);
   g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#5aff9a'; g.font = '900 46px sans-serif'; g.fillText('YOUR TURN · ' + left + 's', 320, 48);
-  g.fillStyle = left <= 5 ? '#ff4a58' : '#3dff8a'; g.fillRect(40, 86, 560 * Math.min(1, ((S.turnLeft || 0) / 1000 - (performance.now() - RR.stAt) / 1000) / 15), 10);
+  g.fillStyle = left <= 5 ? '#ff4a58' : '#3dff8a'; g.fillRect(40, 86, 560 * Math.max(0, Math.min(1, ((S.turnLeft || 0) / 1000 - (performance.now() - RR.stAt) / 1000) / 15)), 10);
   slots.forEach((s, i) => {
-    const y = 120 + i * 78, lit = RR.flashSlot === i && clock.t < RR.flashUntil;
+    const y = 278 + i * 78, lit = RR.flashSlot === i && clock.t < RR.flashUntil;
     g.fillStyle = lit ? '#5aff9a' : !s.ok ? '#1a1518' : i === 0 ? '#3a0e16' : '#14261c'; g.beginPath(); g.roundRect(24, y, 592, 70, 14); g.fill();
     g.strokeStyle = !s.ok ? '#3a3036' : i === 0 ? '#ff4a58' : '#5aff9a'; g.lineWidth = 4; g.stroke();
     g.fillStyle = lit ? '#04140b' : s.ok ? '#ffffff' : '#6a5c64'; g.font = '900 30px sans-serif'; let l = s.label; while (g.measureText(l).width > 560 && l.length > 4) l = l.slice(0, -1); g.fillText(l, 320, y + 26);
@@ -9646,6 +9780,13 @@ function rrShoot(i) {
   if (!s.ok) { Toast.show(1, 'NO STAR YET', 'SHOOT YOURSELF FIRST: A CLICK EARNS A STAR', true); return; }
   RR.flashSlot = i; RR.flashUntil = clock.t + 0.3; RR.panelKey = '';
   if (net.open) net.send({ t: 'rrShoot', target: s.target }); rrSound('cock');
+}
+function rrUseItem(k) {
+  const S = RR.st, me = rrMe(); if (!me || S.phase !== 'play' || S.turn !== myId) return;
+  const it = (me[5] || [])[k]; if (!it) return;
+  if ((it === 'shield' && me[6]) || (it === 'free' && me[7])) { Toast.show(1, RR_ITEM[it].name, 'ALREADY ON', true); return; }
+  RR.flashSlot = 'i' + k; RR.flashUntil = clock.t + 0.3; RR.panelKey = '';
+  if (net.open) net.send({ t: 'rrItem', i: k });
 }
 function rrToggleSeat() {
   if (!net.open) { Toast.show(1, 'RUSSIAN ROULETTE', 'OFFLINE: IT NEEDS THE GAME SERVER', true); return; }
@@ -9663,37 +9804,88 @@ function rrToSeat(i) { const p = rrSpot(i), f = RR.O.clone().sub(p).setY(0).norm
 function onRouletteNet(m) {
   const before = RR.st, wasMine = before.players && before.players.find(p => p[0] === myId);
   RR.st = m; RR.stAt = performance.now(); RR.shownKey = ''; RR.panelKey = '';
-  const me = rrMe();
-  if (RR.inside && me && (!wasMine || wasMine[2] !== me[2] || (before.phase !== 'play' && m.phase === 'play'))) rrToSeat(me[2]);   // (sat down, or the game began: to your place)
-  if (before.phase !== 'play' && m.phase === 'play' && RR.inside) { rrSound('spin'); Toast.show(2, 'RUSSIAN ROULETTE', 'THE GUN IS LOADED AND SPUN. GOOD LUCK!', false); }
-  if (m.last && m.last.n !== RR.lastN) { RR.lastN = m.last.n; if (RR.inside) RR.anim = { L: m.last, t: 0, fired: false }; }
-  if (before.phase === 'play' && m.phase === 'over' && RR.inside) { const w = rrBy(m.winner); if (w) { rrSound('win'); if (w[0] !== myId) Toast.show(2, 'GAME OVER', w[1].toUpperCase() + ' WINS!', false); } }
-  if (m.turn === myId && before.turn !== myId && RR.inside) { haptic(0, 0.6, 120); haptic(1, 0.6, 120); }
+  const me = rrMe(), here = RR.inside;
+  if (here && me && (!wasMine || wasMine[2] !== me[2] || (before.phase !== 'play' && m.phase === 'play'))) rrToSeat(me[2]);   // (sat down, or the game began: to your place)
+  if (m.intro && m.intro.n !== RR.introN) {   // the game begins: the gun spins on the table to pick who goes first
+    RR.introN = m.intro.n; RR.peek = null;
+    if (here) { RR.intro = { first: m.intro.first, t: 0, dur: Math.max(1.5, m.intro.left / 1000 - 0.6) }; rrSound('spin'); Toast.show(2, 'ROUND ' + (m.round || 1), 'THE GUN IS LOADED, SPUN... WHO GOES FIRST?', false); }
+  }
+  if (m.last && m.last.n !== RR.lastN) { RR.lastN = m.last.n; if (here) RR.anim = { L: m.last, t: 0, fired: false }; }
+  if (m.item && m.item.n !== RR.itemN) {   // someone used an item: everyone sees and hears it
+    RR.itemN = m.item.n; const I = m.item, who = rrBy(I.by), nm = who ? (who[0] === myId ? 'YOU' : who[1].toUpperCase()) : '?', def = RR_ITEM[I.item];
+    if (here && def) {
+      rrSound(I.item === 'spin' ? 'spin' : I.item === 'cuffs' ? 'cuffs' : I.item === 'banana' ? 'banana' : I.item === 'shield' ? 'shield' : I.item === 'peek' ? 'peek' : 'item');
+      const tgt = I.target != null ? rrBy(I.target) : null;
+      const what = I.item === 'banana' ? (I.live ? 'THE BULLET FLEW OUT! (RELOADED AND SPUN)' : 'A BLANK FLEW OUT') : I.item === 'cuffs' && tgt ? (tgt[0] === myId ? 'ON YOU: YOU LOSE YOUR NEXT TURN' : 'ON ' + tgt[1].toUpperCase()) : def.tip;
+      if (I.by !== myId || I.item !== 'peek') Toast.show(1, nm + ' USED ' + def.name, what, I.item === 'cuffs' && tgt && tgt[0] === myId);
+      if (I.item === 'spin') RR.drumSpin = 1.2;
+      if (I.item === 'banana') RR.nanaFly = { t: 0, live: I.live };
+      if (I.item === 'shield') { const p = rrBy(I.by); if (p) RR.bubbleFx = { at: rrSpot(p[2], RR_SPOT, 1.2), t: 0 }; }
+    }
+  }
+  if (before.phase === 'play' && m.phase === 'over' && here) {
+    const w = rrBy(m.winner);
+    if (w) { rrSound('win'); RR.confT = 0; RR.confAt = rrSpot(w[2], RR_SPOT, 0); rrConfetti(); if (w[0] !== myId) Toast.show(2, 'GAME OVER', w[1].toUpperCase() + ' WINS!', false); }
+  }
+  if (m.turn === myId && before.turn !== myId && here) { haptic(0, 0.6, 120); haptic(1, 0.6, 120); rrSound('cock'); }
+}
+function onRoulettePeek(m) {   // (only you see this: your magnifier)
+  RR.peek = { live: !!m.live, pulls: RR.st.pulls, round: RR.st.round }; RR.panelKey = ''; rrSound('peek');
+  Toast.show(1, 'MAGNIFIER', m.live ? 'THE NEXT PULL IS LIVE! DON\'T SHOOT YOURSELF...' : 'THE NEXT PULL IS A BLANK. SAFE TO SHOOT YOURSELF', m.live);
+}
+function rrConfetti() {
+  const P = RR.conf.geometry.attributes.position, V = RR.confV, at = RR.confAt.clone().sub(RR.O);
+  for (let i = 0; i < P.count; i++) { P.setXYZ(i, at.x + (Math.random() - 0.5) * 0.4, 2.2 + Math.random() * 0.3, at.z + (Math.random() - 0.5) * 0.4); const a = Math.random() * 6.28, sp = 1 + Math.random() * 2.5; V.set([Math.cos(a) * sp, 3 + Math.random() * 4, Math.sin(a) * sp], i * 3); }
+  P.needsUpdate = true; RR.conf.visible = true;
+}
+function rrSmoke(at) {
+  const P = RR.smoke.geometry.attributes.position, V = RR.smokeV, a = at.clone().sub(RR.O);
+  for (let i = 0; i < P.count; i++) { P.setXYZ(i, a.x, a.y, a.z); V.set([(Math.random() - 0.5) * 0.4, 0.25 + Math.random() * 0.4, (Math.random() - 0.5) * 0.4, Math.random() * 0.5], i * 4); }
+  P.needsUpdate = true; RR.smoke.visible = true; RR.smokeT = 0;
 }
 function rrHead(id) { const p = rrBy(id); return p ? rrSpot(p[2], RR_SPOT, 1.45) : RR.O.clone().add(new V3(0, 1.4, 0)); }
 function rrGunStep(dt) {
   const G = RR.gun, S = RR.st, A = RR.anim, O = RR.O; let pos, look;
   RR.flash.visible = RR.flash2.visible = false;
+  if (RR.drumSpin > 0) { RR.drumSpin -= dt; RR.drum.rotation.z += dt * 30 * Math.min(1, RR.drumSpin); }
+  if (RR.intro) {   // spinning on the felt like a bottle, slowing, stopping on whoever goes first
+    const I = RR.intro; I.t += dt; const f = rrBy(I.first), p = Math.min(1, I.t / I.dur);
+    const end = f ? rrAng(f[2]) : 0, turns = 5 * Math.PI * 2, ang = end + turns * (1 - Math.pow(1 - p, 3)) - turns;
+    G.position.set(0, RR_TOP + 0.08, 0); G.rotation.set(0, ang, 0); G.rotateZ(Math.PI / 2);
+    if (Math.floor(I.t * 12 * (1 - p)) !== I.tick && p < 0.98) { I.tick = Math.floor(I.t * 12 * (1 - p)); }
+    if (p >= 1 && !I.done) { I.done = true; rrSound('cock'); if (f) Toast.show(2, 'FIRST UP', f[0] === myId ? 'YOU!' : f[1].toUpperCase(), f[0] === myId); }
+    if (I.t > I.dur + 0.9) RR.intro = null;
+    return;
+  }
   if (A) {   // a shot: aim, hold, fire, settle
     A.t += dt; const L = A.L, self = L.by === L.target, shooter = rrBy(L.by), th = rrHead(L.target);
     const sp = shooter ? rrSpot(shooter[2], self ? 2.55 : 2.0, self ? 1.55 : 1.45) : O.clone().add(new V3(0, 1.5, 0));
     pos = sp; look = th;
-    if (A.t > 1.25 && !A.fired) {
-      A.fired = true;
+    if (A.t > 1.35 && !A.fired) {
+      A.fired = true; const tg = rrBy(L.target), tn = tg ? (tg[0] === myId ? 'YOU' : tg[1].toUpperCase()) : '?';
       if (L.bang) {
-        rrSound('bang'); RR.flashUntil2 = clock.t + 0.09;
-        if (L.target === myId) { Toast.show(2, 'BANG!', 'YOU\'RE OUT. STAY AND WATCH, OR LEAVE BY THE DOOR', true); haptic(0, 1, 300); haptic(1, 1, 300); }
-        else { const b = rrBy(L.target); if (b) Toast.show(2, 'BANG!', b[1].toUpperCase() + ' IS OUT', false); }
+        rrSound('bang'); RR.flashUntil2 = clock.t + 0.09; RR.lampFlash = 1;
+        const muzzle = new V3(0, 0.05, 0.45).applyMatrix4(G.matrixWorld); rrSmoke(muzzle);
+        if (L.saved) { rrSound('shield'); RR.bubbleFx = { at: th.clone().add(new V3(0, -0.25, 0)), t: 0 }; Toast.show(2, 'BANG! ...SHIELDED!', tn === 'YOU' ? 'YOUR SHIELD SAVED YOU!' : tn + "'S SHIELD SAVED THEM", false); }
+        else if (L.target === myId) { RR.hurtT = 1; rrSound('out'); Toast.show(2, 'BANG!', 'YOU\'RE OUT. STAY AND WATCH, OR LEAVE BY THE DOOR', true); haptic(0, 1, 300); haptic(1, 1, 300); }
+        else { rrSound('gasp'); Toast.show(2, 'BANG!', tn + ' IS OUT', false); }
       } else { rrSound('click'); RR.drum.rotation.z += Math.PI / 3; if (L.target === myId) Toast.show(1, '*CLICK*', self ? 'SAFE! +1 STAR' : 'SAFE! THEY MISSED YOU', false); }
     }
     if (A.fired && L.bang && clock.t < RR.flashUntil2) { RR.flash.visible = RR.flash2.visible = true; RR.flash.rotation.z = Math.random() * 6; }
-    if (A.fired) pos = pos.clone().add(new V3(0, Math.max(0, 0.12 - (A.t - 1.25) * 0.4), 0));   // (the kick)
-    if (A.t > 2.6) RR.anim = null;
+    if (A.fired) pos = pos.clone().add(new V3(0, Math.max(0, 0.12 - (A.t - 1.35) * 0.4), 0));   // (the kick)
+    if (A.t > 2.75) RR.anim = null;
   } else if (S.phase === 'play' && S.turn) { const t = rrBy(S.turn); if (t) { pos = rrSpot(t[2], 2.05, 1.5 + Math.sin(clock.t * 2) * 0.04); look = O.clone().add(new V3(0, 1.45, 0)); } }
-  if (!pos) { pos = O.clone().add(new V3(0, RR_TOP + 0.08, 0)); G.position.copy(pos).sub(O); G.rotation.set(Math.PI / 2, 0, clock.t * 0.4, 'YXZ'); G.rotation.set(0, clock.t * 0.4, 0); G.rotateZ(Math.PI / 2); return; }
+  if (!pos) { G.position.lerp(new V3(0, RR_TOP + 0.08, 0), Math.min(1, dt * 4)); G.rotation.set(0, clock.t * 0.4, 0); G.rotateZ(Math.PI / 2); return; }
   const want = pos.clone().sub(O); G.position.lerp(want, Math.min(1, dt * 6));
   const q0 = G.quaternion.clone(); G.lookAt(look); const q1 = G.quaternion.clone(); G.quaternion.copy(q0).slerp(q1, Math.min(1, dt * 7));
   if (A && !A.fired && A.t > 0.7) G.rotation.z += Math.sin(clock.t * 40) * 0.01;   // (a tremble)
+}
+function rrSpotStep(sp, at, want, dt) {   // a ceiling spotlight sliding to a place and fading in or out
+  sp.on += ((want ? 1 : 0) - sp.on) * Math.min(1, dt * 5);
+  if (at) sp.at.lerp(at.clone().sub(RR.O), sp.on < 0.05 ? 1 : Math.min(1, dt * 6));
+  sp.m.position.set(sp.at.x, 3.5, sp.at.z);   // (straight down from the ceiling)
+  sp.m.material.opacity = 0.075 * sp.on; sp.pool.position.set(sp.at.x, 0.015, sp.at.z); sp.pool.material.opacity = 0.55 * sp.on;
+  sp.m.visible = sp.pool.visible = sp.on > 0.01;
 }
 function updateRoulette(dt) {
   if (!RR.root) return;
@@ -9701,25 +9893,56 @@ function updateRoulette(dt) {
   if (inside && !RR.fog && scene.fog) { RR.fog = { c: scene.fog.color.clone(), d: scene.fog.density, b: scene.background && scene.background.clone ? scene.background.clone() : scene.background }; scene.fog.color.setRGB(0.015, 0.008, 0.01); scene.fog.density = 0.004; if (scene.background && scene.background.isColor) scene.background.copy(scene.fog.color); }
   else if (!inside && RR.fog) { scene.fog.color.copy(RR.fog.c); scene.fog.density = RR.fog.d; scene.background = RR.fog.b; RR.fog = null; }
   if (inside !== RR.inside) {
-    RR.inside = inside;
+    RR.inside = inside; rrAmbience(inside);
     if (inside && !RR.told) { RR.told = true; Toast.show(2, 'RUSSIAN ROULETTE', 'UP TO 8 PLAYERS · STARTS 20 S AFTER THE 2ND SITS DOWN', false); }
-    if (!inside) { RR.told = false; if (net.open && (rrMe() || (RR.st.waiting || []).includes(myId))) net.send({ t: 'rrLeave' }); }
+    if (!inside) { RR.told = false; RR.intro = null; RR.anim = null; if (net.open && (rrMe() || (RR.st.waiting || []).includes(myId))) net.send({ t: 'rrLeave' }); }
     try { if (ModMenu.open) ModMenu.draw(); } catch { }
   }
+  // your red flash (round your head, so it shows in VR too)
+  if (RR.hurtT > 0) { RR.hurtT = Math.max(0, RR.hurtT - dt * 0.8); RR.hurt.visible = true; RR.hurt.position.copy(head); RR.hurt.material.opacity = 0.6 * RR.hurtT; } else RR.hurt.visible = false;
   if (!(RR.root.visible = near32(RR.O, 40))) return;
-  const S = RR.st, key = [S.phase, JSON.stringify(S.players), S.turn, S.winner, S.pulls, (S.waiting || []).length, S.last && S.last.n, Math.floor(performance.now() / 500)].join('|');
-  if (key !== RR.shownKey) { RR.shownKey = key; rrDrawBoard(); rrDrawSit(); }
+  const S = RR.st, key = [S.phase, JSON.stringify(S.players), S.turn, S.winner, S.pulls, (S.waiting || []).length, S.last && S.last.n, S.item && S.item.n, !!S.intro, Math.floor(performance.now() / 500)].join('|');
+  if (key !== RR.shownKey) { RR.shownKey = key; rrDrawBoard(); rrDrawSit(); rrDrawHall(); }
   for (let i = 0; i < 8; i++) rrDrawTag(i);
   rrGunStep(dt);
   RR.dust.rotation.y += dt * 0.03;
+  // the lamp: a flicker while the gun's aimed, a flash on a bang
+  const aiming = RR.anim && !RR.anim.fired && RR.anim.t > 0.6;
+  RR.lampFlash = Math.max(0, (RR.lampFlash || 0) - dt * 3);
+  RR.cone.material.opacity = 0.07 * (aiming ? 0.6 + Math.random() * 0.5 : 1) + 0.25 * RR.lampFlash;
+  RR.bulb.material.color.setRGB(1, 0.95 - 0.4 * RR.lampFlash * 0, 0.8 + 0.2 * RR.lampFlash);
+  // spotlights: on whoever's turn it is; red on whoever's being aimed at; gold on the winner
+  const turnP = S.turn ? rrBy(S.turn) : RR.anim ? rrBy(RR.anim.L.by) : null, tgtP = RR.anim && RR.anim.L.target !== RR.anim.L.by ? rrBy(RR.anim.L.target) : null, winP = S.phase === 'over' ? rrBy(S.winner) : null;
+  rrSpotStep(RR.spotA, turnP && rrSpot(turnP[2]), !!turnP && S.phase === 'play' && !RR.intro, dt);
+  rrSpotStep(RR.spotB, tgtP && rrSpot(tgtP[2]), !!tgtP, dt);
+  rrSpotStep(RR.spotW, winP && rrSpot(winP[2]), !!winP, dt);
+  // effects: smoke, confetti, the shield bubble, a banana flying out of the gun
+  if (RR.smoke.visible) {
+    RR.smokeT += dt; const P = RR.smoke.geometry.attributes.position, V = RR.smokeV;
+    for (let i = 0; i < P.count; i++) { if (RR.smokeT < V[i * 4 + 3]) continue; P.setXYZ(i, P.getX(i) + V[i * 4] * dt, P.getY(i) + V[i * 4 + 1] * dt, P.getZ(i) + V[i * 4 + 2] * dt); }
+    P.needsUpdate = true; RR.smoke.material.opacity = Math.max(0, 0.4 * (1 - RR.smokeT / 3)); RR.smoke.material.size = 0.2 + RR.smokeT * 0.25; if (RR.smokeT > 3) RR.smoke.visible = false;
+  }
+  if (RR.conf.visible) {
+    RR.confT += dt; const P = RR.conf.geometry.attributes.position, V = RR.confV;
+    for (let i = 0; i < P.count; i++) { V[i * 3 + 1] -= 6 * dt; V[i * 3] *= 0.99; V[i * 3 + 2] *= 0.99; const y = Math.max(0.03, P.getY(i) + V[i * 3 + 1] * dt * 0.5); P.setXYZ(i, P.getX(i) + V[i * 3] * dt * 0.5, y, P.getZ(i) + V[i * 3 + 2] * dt * 0.5); if (y <= 0.03) V[i * 3 + 1] = 0; }
+    P.needsUpdate = true; if (RR.confT > 9) RR.conf.visible = false;
+  }
+  if (RR.bubbleFx) { const B = RR.bubbleFx; B.t += dt; RR.bubble.visible = true; RR.bubble.position.copy(B.at).sub(RR.O); RR.bubble.scale.setScalar(0.6 + B.t * 1.2); RR.bubble.material.opacity = Math.max(0, 0.45 * (1 - B.t / 1.2)); if (B.t > 1.2) { RR.bubbleFx = null; RR.bubble.visible = false; } }
+  if (RR.nanaFly) {
+    const N = RR.nanaFly; N.t += dt; RR.nana.visible = true; const g = RR.gun.position, t = N.t;
+    RR.nana.position.set(g.x + t * 0.6, g.y + 0.2 + t * 2.2 - 4.9 * t * t, g.z + t * 0.3); RR.nana.rotation.set(t * 9, t * 6, 0);
+    RR.nana.material.color.setHex(N.live ? 0xff4a58 : 0xffd84a); if (t > 1.4) { RR.nanaFly = null; RR.nana.visible = false; }
+  }
   // your panel, on your turn
-  const mine = inside && S.phase === 'play' && S.turn === myId && !RR.anim, me = rrMe();
+  const mine = inside && S.phase === 'play' && S.turn === myId && !RR.anim && !RR.intro, me = rrMe();
   RR.panel.visible = !!(mine && me);
   if (RR.panel.visible) {
-    const p = rrSpot(me[2], 2.32, 1.42).sub(RR.O); RR.panel.position.copy(p);
-    RR.panel.lookAt(rrSpot(me[2], RR_SPOT + 0.4, 1.85)); rrDrawPanel();
+    const p = rrSpot(me[2], 2.32, 1.5).sub(RR.O); RR.panel.position.copy(p);
+    RR.panel.lookAt(rrSpot(me[2], RR_SPOT + 0.4, 1.9)); rrDrawPanel();
     if (clock.t > RR.beatAt) { RR.beatAt = clock.t + Math.max(0.45, rrLeft(S.turnLeft) / 15); rrSound('beat'); }
   }
+  // everyone hears the clock in the last 5 seconds of a turn
+  if (S.phase === 'play' && S.turn && inside && !RR.anim) { const l = rrLeft(S.turnLeft); if (l <= 5 && l !== RR.tickL) { RR.tickL = l; rrSound('tick'); } }
 }
 
 // ===== FLOOR IS LAVA (on MOD MENU WARS' old pod: its PLAY button, and the sign the ape holds). A spiral tower of six levels
@@ -13816,6 +14039,7 @@ function onNet(m) {
     case 'morph': onMorphNet(m); break;
     case 'tv': onTheaterNet(m); break;
     case 'rr': onRouletteNet(m); break;
+    case 'rrPeek': onRoulettePeek(m); break;
     case 'unbanned': Toast.show(1, 'UNBANNED EVERYONE', m.n ? m.n + ' BAN' + (m.n === 1 ? '' : 'S') + ' LIFTED' : 'NOBODY WAS BANNED', false); break;
     case 'kicked': onKicked(m); break;
     case 'smitten': onSmitten(m); break;

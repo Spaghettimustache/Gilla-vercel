@@ -62,47 +62,90 @@ function isBanned(conn, device) {
 //       (in order, with bolts: 500, 300, then 150). Over when time's up or nobody's left climbing; the room's told each change.
 const LAVA_COUNTDOWN = 6000, LAVA_LENGTH = 200000, LAVA_LATE = 20000, LAVA_PRIZES = [500, 300, 150], LAVA_FASTEST = 40000;   // (six levels: nobody's up it in under 40 s)
 // ---- RUSSIAN ROULETTE (the card room off the movie theater): up to 8 gorillas round a table and one revolver, 6
-//      chambers, 1 bullet. Starts 20 s after a second player sits down. On your turn (15 s): shoot yourself (a click
-//      earns a star) or spend a star to shoot someone else. A bang knocks that gorilla out and the gun is reloaded and
-//      spun. Last one standing wins bolts. The server holds the gun, so nobody can see where the bullet is.
-const RR_MAX = 8, RR_COUNTDOWN = 20000, RR_TURN = 15000, RR_AFTER = 2800, RR_OVER = 9000, RR_PRIZE = 500, RR_CHAMBERS = 6;
+//      chambers, 1 bullet. Starts 20 s after a second player sits down; the gun spins on the table to pick who goes
+//      first. On your turn (15 s): use any items you hold, then shoot yourself (a click earns a star) or spend a star
+//      to shoot someone else. A bang knocks that gorilla out (unless they're shielded), the gun is reloaded and spun,
+//      and everyone left gets another item. Last one standing wins bolts. The server holds the gun: nobody can cheat.
+const RR_MAX = 8, RR_COUNTDOWN = 20000, RR_TURN = 15000, RR_AFTER = 2900, RR_INTRO = 5200, RR_OVER = 10000, RR_PRIZE = 500, RR_CHAMBERS = 6, RR_HOLD = 4;
+const RR_ITEMS = ['peek', 'spin', 'cuffs', 'shield', 'free', 'banana'];
+const RR_ITEM_NAME = { peek: 'MAGNIFIER', spin: 'RESPIN', cuffs: 'HANDCUFFS', shield: 'SHIELD', free: 'FREE SHOT', banana: 'BANANA' };
 const rrGames = new Map();   // room code -> game
-function rrGame(code) { let G = rrGames.get(code); if (!G) { G = { phase: 'lobby', startsAt: 0, turn: null, turnEndsAt: 0, nextAt: 0, pendingNext: null, overAt: 0, seats: [], waiting: new Set(), pulls: 0, bullet: 0, last: null, lastN: 0, winner: null, round: 0 }; rrGames.set(code, G); } return G; }
+const rrWins = new Map();    // name -> wins (the Hall of Fame, while the server runs)
+function rrGame(code) { let G = rrGames.get(code); if (!G) { G = { phase: 'lobby', startsAt: 0, turn: null, turnEndsAt: 0, nextAt: 0, pendingNext: null, overAt: 0, seats: [], waiting: new Set(), pulls: 0, bullet: 0, last: null, lastN: 0, item: null, itemN: 0, intro: null, winner: null, round: 0, feed: [] }; rrGames.set(code, G); } return G; }
 function rrSpin(G) { G.pulls = 0; G.bullet = Math.floor(Math.random() * RR_CHAMBERS); }
+function rrFeed(G, text) { G.feed.push(text); if (G.feed.length > 6) G.feed.shift(); }
+function rrDeal(G, n) { for (const s of G.seats) if (s.alive) for (let i = 0; i < n && s.items.length < RR_HOLD; i++) s.items.push(RR_ITEMS[Math.floor(Math.random() * RR_ITEMS.length)]); }
+function rrHall() { return [...rrWins].sort((a, b) => b[1] - a[1]).slice(0, 6); }
 function rrMessage(code) {
   const G = rrGames.get(code), now = Date.now();
-  if (!G) return { t: 'rr', phase: 'lobby', players: [], max: RR_MAX };
+  if (!G) return { t: 'rr', phase: 'lobby', players: [], max: RR_MAX, hall: rrHall(), feed: [] };
   return { t: 'rr', phase: G.phase, max: RR_MAX, round: G.round, startsLeft: Math.max(0, G.startsAt - now), turn: G.nextAt ? null : G.turn, turnLeft: G.turn && !G.nextAt ? Math.max(0, G.turnEndsAt - now) : 0,
-    pulls: G.pulls, chambers: RR_CHAMBERS, players: G.seats.map(s => [s.id, s.name, s.seat, s.alive ? 1 : 0, s.stars]), waiting: [...G.waiting], winner: G.winner, last: G.last, prize: RR_PRIZE };
+    pulls: G.pulls, chambers: RR_CHAMBERS, players: G.seats.map(s => [s.id, s.name, s.seat, s.alive ? 1 : 0, s.stars, s.items, s.shield ? 1 : 0, s.free ? 1 : 0, s.skip ? 1 : 0]),
+    waiting: [...G.waiting], winner: G.winner, last: G.last, item: G.item, intro: G.intro && now < G.intro.until ? { first: G.intro.first, n: G.intro.n, left: G.intro.until - now } : null,
+    prize: RR_PRIZE, hall: rrHall(), feed: G.feed };
 }
 function rrTell(code) { queuePublish(topicFor(code), rrMessage(code)); }
 function rrAliveSeats(G) { return G.seats.filter(s => s.alive).sort((a, b) => a.seat - b.seat); }
-function rrNextAfter(G, id) { const alive = rrAliveSeats(G); if (!alive.length) return null; const cur = G.seats.find(s => s.id === id), at = cur ? cur.seat : -1; return (alive.find(s => s.seat > at) || alive[0]).id; }
+function rrNextAfter(G, id, consume = true) {   // the next gorilla round the table (handcuffed ones lose that turn)
+  const alive = rrAliveSeats(G); if (!alive.length) return null;
+  const cur = G.seats.find(s => s.id === id); let at = cur ? cur.seat : -1;
+  for (let k = 0; k < alive.length + 1; k++) {
+    const nx = alive.find(s => s.seat > at) || alive[0];
+    if (nx.skip && nx.id !== id && alive.length > 1) { if (consume) { nx.skip = false; rrFeed(G, nx.name + ' IS CUFFED: TURN SKIPPED'); } at = nx.seat; continue; }
+    return nx.id;
+  }
+  return alive[0].id;
+}
 function rrSit(G, p) {
   if (G.seats.some(s => s.id === p.id)) return true;
   if (G.seats.length >= RR_MAX) return false;
   let seat = 0; while (G.seats.some(s => s.seat === seat)) seat++;
-  G.seats.push({ id: p.id, name: String(p.name || 'GORILLA').slice(0, 16), seat, alive: true, stars: 0 }); return true;
+  G.seats.push({ id: p.id, name: String(p.name || 'GORILLA').slice(0, 16), seat, alive: true, stars: 0, items: [], shield: false, free: false, skip: false }); return true;
 }
 function rrFire(code, G, shooterId, targetId, now) {
   const s = G.seats.find(x => x.id === shooterId), t = G.seats.find(x => x.id === targetId);
   if (!s || !t || !t.alive) return false;
-  if (t !== s) { if (s.stars < 1) return false; s.stars--; }
+  let freeShot = false;
+  if (t !== s) { if (s.free) { s.free = false; freeShot = true; } else if (s.stars < 1) return false; else s.stars--; }
   const bang = G.pulls === G.bullet; G.pulls++;
-  G.last = { n: ++G.lastN, by: s.id, target: t.id, bang, odds: RR_CHAMBERS - G.pulls + 1 };
-  if (bang) { t.alive = false; rrSpin(G); }
-  else if (t === s) s.stars = Math.min(9, s.stars + 1);
+  let saved = false;
+  if (bang) {
+    if (t.shield) { t.shield = false; saved = true; rrFeed(G, 'BANG! ' + t.name + "'S SHIELD SAVED THEM"); }
+    else { t.alive = false; t.items = []; rrFeed(G, t === s ? 'BANG! ' + t.name + ' SHOT THEMSELF' : 'BANG! ' + s.name + ' KNOCKED OUT ' + t.name); }
+    rrSpin(G);
+    if (!saved && rrAliveSeats(G).length > 1) rrDeal(G, 1);   // (the survivors get another item)
+  } else if (t === s) s.stars = Math.min(9, s.stars + 1);
+  else rrFeed(G, '*CLICK* ' + s.name + ' MISSED ' + t.name);
+  G.last = { n: ++G.lastN, by: s.id, target: t.id, bang, saved, free: freeShot };
   G.pendingNext = rrNextAfter(G, s.id); G.nextAt = now + RR_AFTER; G.turnEndsAt = 0;
   rrTell(code); return true;
+}
+function rrUse(code, G, p, i, conn, now) {   // an item, on your turn (it doesn't end your turn)
+  const s = G.seats.find(x => x.id === p.id); if (!s || !s.alive) return;
+  const it = s.items[i]; if (!it) return;
+  const extra = {};
+  if (it === 'shield' && s.shield) return; if (it === 'free' && s.free) return;
+  s.items.splice(i, 1);
+  if (it === 'peek') conn.send({ t: 'rrPeek', live: G.pulls === G.bullet });
+  else if (it === 'spin') rrSpin(G);
+  else if (it === 'cuffs') { const nx = rrAliveSeats(G).filter(x => x.id !== s.id); const after = nx.find(x => x.seat > s.seat) || nx[0]; if (after) { after.skip = true; extra.target = after.id; } }
+  else if (it === 'shield') s.shield = true;
+  else if (it === 'free') s.free = true;
+  else if (it === 'banana') { const live = G.pulls === G.bullet; extra.live = live; G.pulls++; if (live) rrSpin(G); }
+  rrFeed(G, s.name + ' USED ' + RR_ITEM_NAME[it] + (it === 'banana' ? (extra.live ? ': THE BULLET FLEW OUT!' : ': A BLANK FLEW OUT') : extra.target ? ' ON ' + (G.seats.find(x => x.id === extra.target) || {}).name : ''));
+  G.item = { n: ++G.itemN, by: s.id, item: it, ...extra };
+  G.turnEndsAt = Math.min(now + 20000, G.turnEndsAt + 4000);
+  rrTell(code);
 }
 function rrDrop(code, id) {   // someone left the table (or the room, or the server)
   const G = rrGames.get(code); if (!G) return;
   G.waiting.delete(id);
   const i = G.seats.findIndex(s => s.id === id); if (i < 0) { rrTell(code); return; }
   if (G.phase === 'play') {
-    const me = G.seats[i]; me.alive = false; me.left = true;
-    if (G.turn === id && !G.nextAt) { G.pendingNext = rrNextAfter(G, id); G.nextAt = Date.now() + 400; }
-    else if (G.pendingNext === id) G.pendingNext = rrNextAfter(G, id);
+    const me = G.seats[i]; if (me.alive) rrFeed(G, me.name + ' LEFT THE TABLE');
+    me.alive = false; me.left = true; me.items = [];
+    if (G.turn === id && !G.nextAt) { G.pendingNext = rrNextAfter(G, id, false); G.nextAt = Date.now() + 400; }
+    else if (G.pendingNext === id) G.pendingNext = rrNextAfter(G, id, false);
   } else G.seats.splice(i, 1);
   rrTell(code);
 }
@@ -113,23 +156,29 @@ function rrTick(now) {
     else if (G.phase === 'countdown') {
       if (G.seats.length < 2) { G.phase = 'lobby'; G.startsAt = 0; rrTell(code); }
       else if (now >= G.startsAt) {
-        G.phase = 'play'; G.round++; G.winner = null; G.last = null; for (const s of G.seats) { s.alive = true; s.stars = 0; }
-        rrSpin(G); const alive = rrAliveSeats(G); G.turn = alive[Math.floor(Math.random() * alive.length)].id; G.turnEndsAt = now + RR_TURN; G.nextAt = 0; rrTell(code);
+        G.phase = 'play'; G.round++; G.winner = null; G.last = null; G.item = null; G.feed = [];
+        for (const s of G.seats) { s.alive = true; s.stars = 0; s.items = []; s.shield = s.free = s.skip = false; }
+        rrDeal(G, 2); rrSpin(G);
+        const alive = rrAliveSeats(G), first = alive[Math.floor(Math.random() * alive.length)].id;
+        G.turn = null; G.pendingNext = first; G.nextAt = now + RR_INTRO; G.intro = { first, n: G.round, until: now + RR_INTRO };   // (the gun spins on the table to pick)
+        rrFeed(G, 'ROUND ' + G.round + ': ' + alive.length + ' GORILLAS, 2 ITEMS EACH');
+        rrTell(code);
       }
     } else if (G.phase === 'play') {
       if (G.nextAt && now >= G.nextAt) {
-        G.nextAt = 0; const alive = rrAliveSeats(G);
+        G.nextAt = 0; G.intro = null; const alive = rrAliveSeats(G);
         if (alive.length <= 1) {
           G.phase = 'over'; G.overAt = now; G.turn = null; G.winner = alive[0] ? alive[0].id : null;
+          if (alive[0]) { rrWins.set(alive[0].name, (rrWins.get(alive[0].name) || 0) + 1); rrFeed(G, alive[0].name + ' WINS ' + RR_PRIZE + ' BOLTS!'); if (rrWins.size > 200) rrWins.delete(rrWins.keys().next().value); }
           const w = alive[0] && [...players.values()].find(p => p.id === alive[0].id && p.room === code);
           if (w) w.conn.send({ t: 'gift', n: RR_PRIZE, by: 'RUSSIAN ROULETTE' });
         } else { G.turn = alive.some(s => s.id === G.pendingNext) ? G.pendingNext : alive[0].id; G.turnEndsAt = now + RR_TURN; }
         rrTell(code);
       } else if (G.turn && !G.nextAt && now >= G.turnEndsAt) rrFire(code, G, G.turn, G.turn, now);   // (out of time: it goes off at yourself)
     } else if (G.phase === 'over' && now - G.overAt > RR_OVER) {   // back to the lobby: the same table, plus whoever was waiting
-      G.seats = G.seats.filter(s => !s.left); for (const s of G.seats) { s.alive = true; s.stars = 0; }
+      G.seats = G.seats.filter(s => !s.left); for (const s of G.seats) { s.alive = true; s.stars = 0; s.items = []; s.shield = s.free = s.skip = false; }
       for (const id of G.waiting) { const p = [...players.values()].find(q => q.id === id && q.room === code); if (p) rrSit(G, p); }
-      G.waiting.clear(); G.phase = 'lobby'; G.winner = null; G.last = null; G.turn = null; rrTell(code);
+      G.waiting.clear(); G.phase = 'lobby'; G.winner = null; G.last = null; G.item = null; G.turn = null; rrTell(code);
     }
   }
 }
@@ -540,6 +589,11 @@ export const room = {
       rrTell(p.room); return;
     }
     if (input.t === 'rrLeave') { rrDrop(p.room, p.id); return; }
+    if (input.t === 'rrItem') {
+      const G = rrGames.get(p.room);
+      if (!G || G.phase !== 'play' || G.turn !== p.id || G.nextAt) return;
+      rrUse(p.room, G, p, Math.floor(Number(input.i)), conn, now); return;
+    }
     if (input.t === 'rrShoot') {
       const G = rrGames.get(p.room);
       if (!G || G.phase !== 'play' || G.turn !== p.id || G.nextAt) return;
