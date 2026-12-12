@@ -9454,7 +9454,7 @@ function rrIcon(g, it, cx, cy, s, col) {   // a small drawn icon for each item
   g.restore();
 }
 const RR = { O: null, root: null, col: null, inside: false, st: { phase: 'lobby', players: [] }, stAt: 0, seat: -1, gun: null, drum: null, flash: null,
-  boardTex: null, tags: [], rings: [], panel: null, panelTex: null, slots: [], lastN: 0, itemN: 0, introN: 0, intro: null, peek: null, fx: [], amb: null, anim: null, fog: null, told: false, pressAt: 0, beatAt: 0, shownKey: '', panelKey: '', sitTex: null, sitKey: '', gore: [], fleshTex: null };
+  boardTex: null, tags: [], rings: [], panel: null, panelTex: null, slots: [], lastN: 0, itemN: 0, introN: 0, intro: null, peek: null, fx: [], amb: null, anim: null, fog: null, told: false, pressAt: 0, beatAt: 0, shownKey: '', panelKey: '', sitTex: null, sitKey: '', gore: [], fleshTex: null, murderer: 0, darkN: 0, murderN: 0, murderAt: -9, darkT: 0, wasDark: false, backOn: false, darkS: null };
 const RR_SPOT = 2.55, RR_TABLE = 2.3, RR_TOP = 0.95;   // (your place: close in at the table, your chair just behind you)
 function rrOrigin() { const s = META.spawn.pos; return new V3(s[0] - 2600, s[1] + 30, s[2] - 2600); }
 function rrHere(p) { if (!RR.root) return false; const l = p.clone().sub(RR.O); return Math.abs(l.x) < 8.3 && Math.abs(l.z) < 8.3 && l.y > -3 && l.y < 8; }
@@ -9480,6 +9480,8 @@ function rrSound(kind) {   // made on the spot: a bang, a click, the cylinder sp
     else if (kind === 'cock') { noise(0.03, 1, 0.8, 2500, 'bandpass'); noise(0.03, 1, 0.7, 1500, 'bandpass', t + 0.09); }
     else if (kind === 'beat') { tone(70, 45, 0.16, 0.7); tone(70, 45, 0.14, 0.5, t + 0.2); }
     else if (kind === 'win') { [261.6, 329.6, 392, 523.3].forEach((f, i) => tone(f, f * 0.999, 2.4, 0.12, t + i * 0.06, 'sine')); tone(130.8, 130.7, 2.6, 0.12, t, 'triangle'); }
+    else if (kind === 'dark') { noise(0.09, 1, 1.1, 900, 'lowpass'); tone(140, 40, 0.7, 0.6); tone(60, 28, 1.4, 0.35, t + 0.05, 'triangle'); tone(220, 60, 0.9, 0.06, t, 'sawtooth'); }   // (a breaker going: clunk, the hum dying)
+    else if (kind === 'lights') { noise(0.07, 1, 1.0, 1400, 'lowpass'); tone(100, 118, 0.5, 0.12, t + 0.03, 'sawtooth'); tone(60, 60, 0.35, 0.2, t + 0.03, 'triangle'); }   // (on again, buzzing)
     else if (kind === 'blast') { noise(1.8, 2.5, 2.4, 6000); noise(0.5, 1.5, 1.4, 12000, 'highpass'); tone(110, 28, 1.4, 1.8); tone(55, 25, 2.2, 1.2, t + 0.02, 'triangle'); tone(3700, 3600, 4.6, 0.09, t + 0.15, 'sine'); tone(5200, 5100, 3.8, 0.035, t + 0.2, 'sine'); }   // (a blinding blast, then ringing ears)
     else if (kind === 'out') { tone(4100, 3900, 3.5, 0.05, t + 0.2, 'sine'); tone(60, 40, 0.8, 0.5, t, 'sine'); noise(1.2, 3, 0.2, 300, 'lowpass', t + 0.05); }   // (ringing ears)
     else if (kind === 'shield') { tone(400, 1600, 0.35, 0.35, t, 'triangle'); tone(800, 2400, 0.3, 0.2, t + 0.05, 'sine'); }
@@ -9913,20 +9915,22 @@ function rrDrawSit() {
 }
 function rrPanelSlots() {   // what each button on your panel does right now
   const S = RR.st, me = rrMe(); if (!me) return [];
+  if (rrMurdering()) return (S.players || []).slice().sort((a, b) => a[2] - b[2]).filter(p => p[0] !== myId && p[3]).map(p => ({ target: p[0], label: 'KILL ' + p[1].toUpperCase() + (p[6] ? ' (SHIELDED)' : ''), sub: 'IN THE DARK · NOBODY WILL SEE', ok: true }));
   const pk = RR.peek && RR.peek.pulls === S.pulls && RR.peek.round === S.round ? (RR.peek.live ? ' · NEXT IS LIVE!' : ' · NEXT IS A BLANK') : '';
   const slots = [{ target: 'self', label: 'SHOOT YOURSELF' + (me[6] ? ' (SHIELDED)' : ''), sub: 'A CLICK EARNS ★ 1 · ODDS 1 IN ' + Math.max(1, 6 - (S.pulls || 0)) + pk, ok: true }];
   for (const p of (S.players || []).slice().sort((a, b) => a[2] - b[2])) if (p[0] !== myId && p[3]) slots.push({ target: p[0], label: 'SHOOT ' + p[1].toUpperCase() + (p[6] ? ' (SHIELDED)' : ''), sub: me[7] ? 'FREE SHOT!' : me[4] ? 'COSTS ★ 1 (YOU HAVE ' + me[4] + ')' : 'NEEDS ★ 1: SHOOT YOURSELF FIRST', ok: me[7] || me[4] > 0 });
   return slots;
 }
 function rrDrawPanel() {
-  const S = RR.st, slots = RR.slots = rrPanelSlots(), me = rrMe(), left = rrLeft(S.turnLeft), items = (me && me[5]) || [], key = JSON.stringify([slots.map(s => [s.label, s.sub, s.ok]), left, me && me[4], items, me && me[6], me && me[7], RR.flashSlot, clock.t < RR.flashUntil]);
+  const S = RR.st, murd = rrMurdering(), slots = RR.slots = rrPanelSlots(), me = rrMe(), left = rrLeft(murd ? S.dark.left : S.turnLeft), items = murd ? [] : (me && me[5]) || [], key = JSON.stringify([murd, slots.map(s => [s.label, s.sub, s.ok]), left, me && me[4], items, me && me[6], me && me[7], RR.flashSlot, clock.t < RR.flashUntil]);
   if (key === RR.panelKey) return; RR.panelKey = key;
   const g = RR.panelTex.image.getContext('2d'); g.clearRect(0, 0, 640, 940);
   const gr = g.createLinearGradient(0, 0, 0, 940); gr.addColorStop(0, '#24190f'); gr.addColorStop(1, '#170f09'); g.fillStyle = gr; g.fillRect(0, 0, 640, 940);   // dark leather, brass edge
   g.strokeStyle = RR_BRASS; g.lineWidth = 8; g.strokeRect(4, 4, 632, 932); g.strokeStyle = 'rgba(176,138,72,0.35)'; g.lineWidth = 2; g.strokeRect(18, 18, 604, 904);
-  g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = RR_AMBER; g.font = 'bold 42px ' + RR_SERIF; g.fillText('Your turn · ' + left + 's', 320, 50);
-  g.fillStyle = left <= 5 ? RR_RED : RR_BRASS; g.fillRect(40, 84, 560 * Math.max(0, Math.min(1, ((S.turnLeft || 0) / 1000 - (performance.now() - RR.stAt) / 1000) / 15)), 6);
-  for (let k = 0; k < 4; k++) {   // your items
+  g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = RR_AMBER; g.font = 'bold 42px ' + RR_SERIF; g.fillText((murd ? 'Lights out · ' : 'Your turn · ') + left + 's', 320, 50);
+  g.fillStyle = left <= 5 ? RR_RED : RR_BRASS; g.fillRect(40, 84, 560 * Math.max(0, Math.min(1, (((murd ? S.dark.left : S.turnLeft) || 0) / 1000 - (performance.now() - RR.stAt) / 1000) / (murd ? 12 : 15))), 6);
+  if (murd) { g.fillStyle = RR_RED; g.font = 'bold 44px ' + RR_SERIF; g.fillText('You are the murderer', 320, 150); g.fillStyle = RR_DIM; g.font = 'italic 22px ' + RR_SERIF; g.fillText('Nobody can see you. Pick who dies, or nobody does.', 320, 200); }
+  else for (let k = 0; k < 4; k++) {   // your items
     const it = items[k], x = 24 + k * 150, lit = RR.flashSlot === 'i' + k && clock.t < RR.flashUntil, dis = it && ((it === 'shield' && me[6]) || (it === 'free' && me[7]));
     g.fillStyle = lit ? '#6a5028' : it ? '#2a1f14' : '#1a120b'; g.fillRect(x, 108, 142, 120); g.strokeStyle = it && !dis ? 'rgba(176,138,72,0.8)' : '#33281c'; g.lineWidth = 3; g.strokeRect(x, 108, 142, 120);
     if (it) { rrIcon(g, it, x + 71, 152, 56, dis ? '#4a4036' : RR_ITEM[it].col); g.fillStyle = dis ? '#5a4c40' : RR_INK; g.font = 'bold 17px ' + RR_SERIF; g.fillText(RR_ITEM[it].name.charAt(0) + RR_ITEM[it].name.slice(1).toLowerCase(), x + 71, 210); }
@@ -9943,13 +9947,15 @@ function rrDrawPanel() {
   RR.panelTex.needsUpdate = true;
 }
 function rrShoot(i) {
-  const S = RR.st, s = RR.slots[i]; if (!s || S.phase !== 'play' || S.turn !== myId) return;
+  const S = RR.st, s = RR.slots[i];
+  if (s && rrMurdering()) { RR.flashSlot = i; RR.flashUntil = clock.t + 0.3; RR.panelKey = ''; if (net.open) net.send({ t: 'rrMurder', target: s.target }); rrSound('cock'); RR.murderer = 0; return; }
+  if (!s || S.phase !== 'play' || S.turn !== myId) return;
   if (!s.ok) { Toast.show(1, 'NO STAR YET', 'SHOOT YOURSELF FIRST: A CLICK EARNS A STAR', true); return; }
   RR.flashSlot = i; RR.flashUntil = clock.t + 0.3; RR.panelKey = '';
   if (net.open) net.send({ t: 'rrShoot', target: s.target }); rrSound('cock');
 }
 function rrUseItem(k) {
-  const S = RR.st, me = rrMe(); if (!me || S.phase !== 'play' || S.turn !== myId) return;
+  const S = RR.st, me = rrMe(); if (!me || S.phase !== 'play' || S.turn !== myId || rrMurdering()) return;
   const it = (me[5] || [])[k]; if (!it) return;
   if ((it === 'shield' && me[6]) || (it === 'free' && me[7])) { Toast.show(1, RR_ITEM[it].name, 'ALREADY ON', true); return; }
   RR.flashSlot = 'i' + k; RR.flashUntil = clock.t + 0.3; RR.panelKey = '';
@@ -9978,6 +9984,8 @@ function onRouletteNet(m) {
     if (here) { RR.intro = { first: m.intro.first, t: 0, dur: Math.max(1.5, m.intro.left / 1000 - 0.6) }; rrSound('spin'); Toast.show(2, 'ROUND ' + (m.round || 1), 'THE GUN IS LOADED, SPUN... WHO GOES FIRST?', false); }
   }
   if (m.last && m.last.n !== RR.lastN) { RR.lastN = m.last.n; if (here) RR.anim = { L: m.last, t: 0, fired: false }; }
+  if (m.dark && m.dark.n !== RR.darkN) { RR.darkN = m.dark.n; if (here) rrLightsOut(); }
+  if (m.murder && m.murder.n !== RR.murderN) { RR.murderN = m.murder.n; RR.murderAt = clock.t; RR.murderer = 0; if (here) rrMurderShot(m.murder); }
   if (m.item && m.item.n !== RR.itemN) {   // someone used an item: everyone sees and hears it
     RR.itemN = m.item.n; const I = m.item, who = rrBy(I.by), nm = who ? (who[0] === myId ? 'YOU' : who[1].toUpperCase()) : '?', def = RR_ITEM[I.item];
     if (here && def) {
@@ -10009,6 +10017,36 @@ function rrSmoke(at) {
   const P = RR.smoke.geometry.attributes.position, V = RR.smokeV, a = at.clone().sub(RR.O);
   for (let i = 0; i < P.count; i++) { P.setXYZ(i, a.x, a.y, a.z); V.set([(Math.random() - 0.5) * 0.4, 0.25 + Math.random() * 0.4, (Math.random() - 0.5) * 0.4, Math.random() * 0.5], i * 4); }
   P.needsUpdate = true; RR.smoke.visible = true; RR.smokeT = 0;
+}
+// ---- LIGHTS OUT: once a game the lights go out; one of you (only they know) is the murderer and picks who dies in the
+//      dark. Then the flash, all white for 4 s with who's dead, and the lights are back on: the body, the blood, and nobody
+//      knows who did it
+const rrMurdering = () => { const S = RR.st, me = rrMe(); return !!(S.phase === 'play' && S.dark && S.dark.n === RR.murderer && me && me[3]); };
+function rrLightsOut() {
+  RR.darkT = 0; rrSound('dark');
+  if (RR.murderer !== (RR.st.dark && RR.st.dark.n)) Toast.show(2, 'THE LIGHTS WENT OUT...', 'ONE OF YOU IS THE MURDERER', true);
+}
+function rrMurderShot(M) {   // the murderer's shot in the dark: the flash, and the lights come back on behind it
+  const v = rrBy(M.target), me = M.target === myId, nm = v ? v[1] : '?';
+  rrSound('bang'); RR.lampFlash = 1;
+  if (M.saved) { rrSound('shield'); rrSound('lights'); if (v) RR.bubbleFx = { at: rrSpot(v[2], RR_SPOT, 1.2), t: 0 }; Toast.show(2, 'BANG! ...SHIELDED!', me ? 'YOUR SHIELD SAVED YOU FROM THE MURDERER!' : nm.toUpperCase() + "'S SHIELD SAVED THEM. WHO FIRED?", false); return; }
+  rrSound('blast'); rrDeadFlash(nm, me); setTimeout(() => rrSound('gasp'), 4200);
+  Toast.show(2, 'MURDER!', me ? 'SOMEONE SHOT YOU IN THE DARK' : nm.toUpperCase() + ' WAS KILLED IN THE DARK. WHO DID IT?', true);
+  if (me) { haptic(0, 1, 300); haptic(1, 1, 300); }
+  if (v) {   // shot from somewhere across the table (the wound won't tell you who)
+    const a = rrAng(v[2]) + Math.PI + (Math.random() - 0.5) * 1.6, r = Math.random() * 1.6;
+    rrGoreShot({ n: 5000 + M.n, target: M.target }, RR.O.clone().add(new V3(Math.sin(a) * r, 1.45 + Math.random() * 0.2, Math.cos(a) * r)));
+  }
+}
+function rrDarkStep(dt, inside) {   // the dark: round your head (VR too), flickering as it goes; the murderer sees a little more
+  if (!RR.darkS) { RR.darkS = new THREE.Mesh(new THREE.SphereGeometry(0.32, 16, 12), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0, side: THREE.BackSide, depthTest: false, depthWrite: false, fog: false })); RR.darkS.renderOrder = 990; RR.darkS.frustumCulled = false; RR.darkS.visible = false; scene.add(RR.darkS); }
+  const S = RR.st, dark = !!(S.phase === 'play' && S.dark) && inside; RR.darkT = (RR.darkT || 0) + dt;
+  if (RR.wasDark && !dark && inside && !(S.murder && S.murder.n === RR.murderN && RR.murderAt > clock.t - 1)) { rrSound('lights'); RR.darkT = 0; RR.backOn = true; if (S.phase === 'play') Toast.show(1, 'THE LIGHTS CAME BACK ON', 'NOBODY DIED', false); }
+  RR.wasDark = dark;
+  let a = 0;
+  if (dark) { const most = rrMurdering() ? 0.8 : 0.95; a = RR.darkT < 0.9 ? (Math.random() < 0.45 ? most : 0.15) : most; }   // (it flickers, then it's out)
+  else if (RR.backOn) { a = RR.darkT < 0.5 ? (Math.random() < 0.5 ? 0.9 : 0) : 0; if (RR.darkT >= 0.5) RR.backOn = false; }
+  RR.darkS.visible = a > 0.01; if (RR.darkS.visible) { RR.darkS.position.copy(headWorld()); RR.darkS.material.opacity = a; }
 }
 function rrHead(id) { const p = rrBy(id); return p ? rrSpot(p[2], RR_SPOT, 1.45) : RR.O.clone().add(new V3(0, 1.4, 0)); }
 // ---- a bang that lands: the bullet goes in where it really meets the ape's head (a small crater there, and a bigger one
@@ -10240,7 +10278,7 @@ function updateRoulette(dt) {
   }
   // your red flash (round your head, so it shows in VR too)
   if (RR.hurtT > 0) { RR.hurtT = Math.max(0, RR.hurtT - dt * 0.22); RR.hurt.visible = true; RR.hurt.position.copy(head); RR.hurt.material.opacity = 0.94 * Math.min(1, RR.hurtT * 1.4); } else RR.hurt.visible = false;
-  rrGoreStep(dt); rrDeadFlashStep(dt);
+  rrGoreStep(dt); rrDeadFlashStep(dt); rrDarkStep(dt, inside);
   if (!(RR.root.visible = near32(RR.O, 40))) return;
   const S = RR.st, key = [S.phase, JSON.stringify(S.players), S.turn, S.winner, S.pulls, (S.waiting || []).length, S.last && S.last.n, S.item && S.item.n, !!S.intro, Math.floor(performance.now() / 500)].join('|');
   if (key !== RR.shownKey) { RR.shownKey = key; rrDrawBoard(); rrDrawSit(); rrDrawHall(); }
@@ -10275,7 +10313,7 @@ function updateRoulette(dt) {
     RR.nana.material.color.setHex(N.live ? 0xff4a58 : 0xffd84a); if (t > 1.4) { RR.nanaFly = null; RR.nana.visible = false; }
   }
   // your panel, on your turn
-  const mine = inside && S.phase === 'play' && S.turn === myId && !RR.anim && !RR.intro, me = rrMe();
+  const mine = inside && ((S.phase === 'play' && S.turn === myId && !RR.anim && !RR.intro) || rrMurdering()), me = rrMe();
   RR.panel.visible = !!(mine && me);
   if (RR.panel.visible) {
     const p = rrSpot(me[2], RR_SPOT - 0.68, 1.5).sub(RR.O); RR.panel.position.copy(p);
@@ -14388,6 +14426,7 @@ function onNet(m) {
     case 'tv': onTheaterNet(m); break;
     case 'rr': onRouletteNet(m); break;
     case 'rrPeek': onRoulettePeek(m); break;
+    case 'rrMurderer': RR.murderer = m.n; RR.panelKey = ''; if (RR.inside) { Toast.show(2, 'YOU ARE THE MURDERER', 'NOBODY CAN SEE YOU. PICK WHO DIES', true); haptic(0, 0.8, 200); haptic(1, 0.8, 200); rrSound('cock'); } break;
     case 'unbanned': Toast.show(1, 'UNBANNED EVERYONE', m.n ? m.n + ' BAN' + (m.n === 1 ? '' : 'S') + ' LIFTED' : 'NOBODY WAS BANNED', false); break;
     case 'kicked': onKicked(m); break;
     case 'smitten': onSmitten(m); break;

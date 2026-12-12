@@ -67,11 +67,15 @@ const LAVA_COUNTDOWN = 6000, LAVA_LENGTH = 200000, LAVA_LATE = 20000, LAVA_PRIZE
 //      to shoot someone else. A bang knocks that gorilla out (unless they're shielded), the gun is reloaded and spun,
 //      and everyone left gets another item. Last one standing wins bolts. The server holds the gun: nobody can cheat.
 const RR_MAX = 8, RR_COUNTDOWN = 20000, RR_TURN = 15000, RR_AFTER = 2900, RR_INTRO = 5200, RR_OVER = 10000, RR_PRIZE = 500, RR_CHAMBERS = 6, RR_HOLD = 4;
+// LIGHTS OUT: once a game (after 1 to 3 shots, while 3 or more are left) the lights go out instead of the next turn. One of them,
+// picked at random and told only themselves, is the murderer: in the 12 s of dark they can kill anyone at the table (a shield
+// still saves you). Then the flash, the lights come back on, and nobody knows who did it. No pick: the lights come back on.
+const RR_DARK = 12000, RR_DARK_FLASH = 4500;
 const RR_ITEMS = ['peek', 'spin', 'cuffs', 'shield', 'free', 'banana'];
 const RR_ITEM_NAME = { peek: 'MAGNIFIER', spin: 'RESPIN', cuffs: 'HANDCUFFS', shield: 'SHIELD', free: 'FREE SHOT', banana: 'BANANA' };
 const rrGames = new Map();   // room code -> game
 const rrWins = new Map();    // name -> wins (the Hall of Fame, while the server runs)
-function rrGame(code) { let G = rrGames.get(code); if (!G) { G = { phase: 'lobby', startsAt: 0, turn: null, turnEndsAt: 0, nextAt: 0, pendingNext: null, overAt: 0, seats: [], waiting: new Set(), pulls: 0, bullet: 0, last: null, lastN: 0, item: null, itemN: 0, intro: null, winner: null, round: 0, feed: [] }; rrGames.set(code, G); } return G; }
+function rrGame(code) { let G = rrGames.get(code); if (!G) { G = { phase: 'lobby', startsAt: 0, turn: null, turnEndsAt: 0, nextAt: 0, pendingNext: null, overAt: 0, seats: [], waiting: new Set(), pulls: 0, bullet: 0, last: null, lastN: 0, item: null, itemN: 0, intro: null, winner: null, round: 0, feed: [], shots: 0, darkAfter: 0, darkDone: false, dark: null, darkN: 0, murder: null, murderN: 0 }; rrGames.set(code, G); } return G; }
 function rrSpin(G) { G.pulls = 0; G.bullet = Math.floor(Math.random() * RR_CHAMBERS); }
 function rrFeed(G, text) { G.feed.push(text); if (G.feed.length > 6) G.feed.shift(); }
 function rrDeal(G, n) { for (const s of G.seats) if (s.alive) for (let i = 0; i < n && s.items.length < RR_HOLD; i++) s.items.push(RR_ITEMS[Math.floor(Math.random() * RR_ITEMS.length)]); }
@@ -82,6 +86,7 @@ function rrMessage(code) {
   return { t: 'rr', phase: G.phase, max: RR_MAX, round: G.round, startsLeft: Math.max(0, G.startsAt - now), turn: G.nextAt ? null : G.turn, turnLeft: G.turn && !G.nextAt ? Math.max(0, G.turnEndsAt - now) : 0,
     pulls: G.pulls, chambers: RR_CHAMBERS, players: G.seats.map(s => [s.id, s.name, s.seat, s.alive ? 1 : 0, s.stars, s.items, s.shield ? 1 : 0, s.free ? 1 : 0, s.skip ? 1 : 0]),
     waiting: [...G.waiting], winner: G.winner, last: G.last, item: G.item, intro: G.intro && now < G.intro.until ? { first: G.intro.first, n: G.intro.n, left: G.intro.until - now } : null,
+    dark: G.dark ? { n: G.dark.n, left: Math.max(0, G.dark.until - now) } : null, murder: G.murder,   // (never who the murderer is)
     prize: RR_PRIZE, hall: rrHall(), feed: G.feed };
 }
 function rrTell(code) { queuePublish(topicFor(code), rrMessage(code)); }
@@ -107,7 +112,7 @@ function rrFire(code, G, shooterId, targetId, now) {
   if (!s || !t || !t.alive) return false;
   let freeShot = false;
   if (t !== s) { if (s.free) { s.free = false; freeShot = true; } else if (s.stars < 1) return false; else s.stars--; }
-  const bang = G.pulls === G.bullet; G.pulls++;
+  const bang = G.pulls === G.bullet; G.pulls++; G.shots = (G.shots || 0) + 1;
   let saved = false;
   if (bang) {
     if (t.shield) { t.shield = false; saved = true; rrFeed(G, 'BANG! ' + t.name + "'S SHIELD SAVED THEM"); }
@@ -119,6 +124,26 @@ function rrFire(code, G, shooterId, targetId, now) {
   G.last = { n: ++G.lastN, by: s.id, target: t.id, bang, saved, free: freeShot };
   G.pendingNext = rrNextAfter(G, s.id); G.nextAt = now + RR_AFTER; G.turnEndsAt = 0;
   rrTell(code); return true;
+}
+function rrLightsOut(code, G, alive, now) {   // the lights go out: one of them (only they're told) is the murderer
+  const m = alive[Math.floor(Math.random() * alive.length)];
+  G.darkDone = true; G.turn = null; G.dark = { n: ++G.darkN, murderer: m.id, until: now + RR_DARK };
+  rrFeed(G, 'THE LIGHTS WENT OUT...');
+  const who = [...players.values()].find(q => q.id === m.id && q.room === code); if (who) who.conn.send({ t: 'rrMurderer', n: G.dark.n });
+  rrTell(code);
+}
+function rrLightsOn(code, G, now, text) { G.dark = null; G.nextAt = now + 1500; rrFeed(G, text || 'THE LIGHTS CAME BACK ON. NOBODY DIED'); rrTell(code); }
+function rrMurder(code, G, p, targetId, now) {   // the murderer's pick, in the dark
+  if (!G.dark || G.dark.murderer !== p.id) return;
+  const s = G.seats.find(x => x.id === p.id), t = G.seats.find(x => x.id === targetId);
+  if (!s || !s.alive || !t || !t.alive || t === s) return;
+  let saved = false;
+  if (t.shield) { t.shield = false; saved = true; rrFeed(G, 'BANG! IN THE DARK... ' + t.name + "'S SHIELD SAVED THEM"); }
+  else { t.alive = false; t.items = []; rrFeed(G, 'BANG! ' + t.name + ' WAS MURDERED IN THE DARK. WHO DID IT?'); if (rrAliveSeats(G).length > 1) rrDeal(G, 1); }
+  G.murder = { n: ++G.murderN, target: t.id, saved };
+  G.dark = null; G.nextAt = now + RR_AFTER + RR_DARK_FLASH;
+  if (G.pendingNext === t.id && !saved) G.pendingNext = rrNextAfter(G, t.id, false);
+  rrTell(code);
 }
 function rrUse(code, G, p, i, conn, now) {   // an item, on your turn (it doesn't end your turn)
   const s = G.seats.find(x => x.id === p.id); if (!s || !s.alive) return;
@@ -144,6 +169,7 @@ function rrDrop(code, id) {   // someone left the table (or the room, or the ser
   if (G.phase === 'play') {
     const me = G.seats[i]; if (me.alive) rrFeed(G, me.name + ' LEFT THE TABLE');
     me.alive = false; me.left = true; me.items = [];
+    if (G.dark && G.dark.murderer === id) { G.dark = null; G.nextAt = Date.now() + 1500; rrFeed(G, 'THE LIGHTS CAME BACK ON. NOBODY DIED'); }
     if (G.turn === id && !G.nextAt) { G.pendingNext = rrNextAfter(G, id, false); G.nextAt = Date.now() + 400; }
     else if (G.pendingNext === id) G.pendingNext = rrNextAfter(G, id, false);
   } else G.seats.splice(i, 1);
@@ -159,12 +185,14 @@ function rrTick(now) {
         G.phase = 'play'; G.round++; G.winner = null; G.last = null; G.item = null; G.feed = [];
         for (const s of G.seats) { s.alive = true; s.stars = 0; s.items = []; s.shield = s.free = s.skip = false; }
         rrDeal(G, 2); rrSpin(G);
+        G.shots = 0; G.darkDone = false; G.darkAfter = 1 + Math.floor(Math.random() * 3); G.dark = null; G.murder = null;
         const alive = rrAliveSeats(G), first = alive[Math.floor(Math.random() * alive.length)].id;
         G.turn = null; G.pendingNext = first; G.nextAt = now + RR_INTRO; G.intro = { first, n: G.round, until: now + RR_INTRO };   // (the gun spins on the table to pick)
         rrFeed(G, 'ROUND ' + G.round + ': ' + alive.length + ' GORILLAS, 2 ITEMS EACH');
         rrTell(code);
       }
     } else if (G.phase === 'play') {
+      if (G.dark) { if (now >= G.dark.until) rrLightsOn(code, G, now); continue; }   // (in the dark: waiting on the murderer)
       if (G.nextAt && now >= G.nextAt) {
         G.nextAt = 0; G.intro = null; const alive = rrAliveSeats(G);
         if (alive.length <= 1) {
@@ -172,13 +200,14 @@ function rrTick(now) {
           if (alive[0]) { rrWins.set(alive[0].name, (rrWins.get(alive[0].name) || 0) + 1); rrFeed(G, alive[0].name + ' WINS ' + RR_PRIZE + ' BOLTS!'); if (rrWins.size > 200) rrWins.delete(rrWins.keys().next().value); }
           const w = alive[0] && [...players.values()].find(p => p.id === alive[0].id && p.room === code);
           if (w) w.conn.send({ t: 'gift', n: RR_PRIZE, by: 'RUSSIAN ROULETTE' });
-        } else { G.turn = alive.some(s => s.id === G.pendingNext) ? G.pendingNext : alive[0].id; G.turnEndsAt = now + RR_TURN; }
+        } else if (!G.darkDone && alive.length >= 3 && G.shots >= G.darkAfter) { rrLightsOut(code, G, alive, now); continue; }
+        else { G.turn = alive.some(s => s.id === G.pendingNext) ? G.pendingNext : alive[0].id; G.turnEndsAt = now + RR_TURN; }
         rrTell(code);
       } else if (G.turn && !G.nextAt && now >= G.turnEndsAt) rrFire(code, G, G.turn, G.turn, now);   // (out of time: it goes off at yourself)
     } else if (G.phase === 'over' && now - G.overAt > RR_OVER) {   // back to the lobby: the same table, plus whoever was waiting
       G.seats = G.seats.filter(s => !s.left); for (const s of G.seats) { s.alive = true; s.stars = 0; s.items = []; s.shield = s.free = s.skip = false; }
       for (const id of G.waiting) { const p = [...players.values()].find(q => q.id === id && q.room === code); if (p) rrSit(G, p); }
-      G.waiting.clear(); G.phase = 'lobby'; G.winner = null; G.last = null; G.item = null; G.turn = null; rrTell(code);
+      G.waiting.clear(); G.phase = 'lobby'; G.winner = null; G.last = null; G.item = null; G.turn = null; G.dark = null; rrTell(code);
     }
   }
 }
@@ -593,6 +622,11 @@ export const room = {
       const G = rrGames.get(p.room);
       if (!G || G.phase !== 'play' || G.turn !== p.id || G.nextAt) return;
       rrUse(p.room, G, p, Math.floor(Number(input.i)), conn, now); return;
+    }
+    if (input.t === 'rrMurder') {   // the murderer's pick, in the dark
+      const G = rrGames.get(p.room);
+      if (!G || G.phase !== 'play') return;
+      rrMurder(p.room, G, p, Number(input.target), now); return;
     }
     if (input.t === 'rrShoot') {
       const G = rrGames.get(p.room);
