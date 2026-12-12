@@ -9503,6 +9503,13 @@ function rrAmbience(on) {   // the room's hum: a low drone and old-record crackl
     } else if (!on && RR.amb) { const a = RR.amb; RR.amb = null; a.out.gain.linearRampToValueAtTime(0, audio.currentTime + 0.8); setTimeout(() => { for (const n of a.nodes) try { n.stop(); } catch { } }, 1000); }
   } catch { }
 }
+function rrSmooth(g) {   // soft, padded shading: average the normals of corners that meet (the geometry stays as it is)
+  g = g.index ? g.toNonIndexed() : g; g.computeVertexNormals();
+  const P = g.attributes.position, N = g.attributes.normal, acc = new Map(), key = i => Math.round(P.getX(i) * 1e4) + ',' + Math.round(P.getY(i) * 1e4) + ',' + Math.round(P.getZ(i) * 1e4);
+  for (let i = 0; i < P.count; i++) { const k = key(i), v = acc.get(k) || [0, 0, 0]; v[0] += N.getX(i); v[1] += N.getY(i); v[2] += N.getZ(i); acc.set(k, v); }
+  for (let i = 0; i < P.count; i++) { const v = acc.get(key(i)), l = Math.hypot(v[0], v[1], v[2]) || 1; N.setXYZ(i, v[0] / l, v[1] / l, v[2] / l); }
+  N.needsUpdate = true; return g;
+}
 function buildRoulette() {
   if (RR.root || !META || !META.spawn) return RR.root;
   const O = RR.O = rrOrigin(), root = RR.root = new THREE.Group(); root.position.copy(O); scene.add(root);
@@ -9586,16 +9593,45 @@ function buildRoulette() {
   const cards = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.05, 0.23), new THREE.MeshBasicMaterial({ map: lavaCanvasTex(64, 96, (g, w, h) => { g.fillStyle = '#8a1424'; g.fillRect(0, 0, w, h); g.strokeStyle = '#f0e0c0'; g.lineWidth = 3; g.strokeRect(5, 5, w - 10, h - 10); g.beginPath(); for (let y = 10; y < h; y += 10) { g.moveTo(8, y); g.lineTo(w - 8, y + 8); } g.stroke(); }), fog: true }));
   cards.position.set(0.95, RR_TOP + 0.025, -0.55); cards.rotation.y = 0.4; root.add(cards);
   const glass = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.04, 0.11, 14), new THREE.MeshBasicMaterial({ color: 0xffd07a, transparent: true, opacity: 0.55, fog: true })); glass.position.set(-0.9, RR_TOP + 0.055, 0.7); root.add(glass);
-  // eight leather armchairs round the table (you stand at your place; the chair's behind you)
-  const leather = plain(0x4a1a12), chairWood = plain(0x24120a), chairGeos = { seat: [], back: [], arm: [], leg: [] };
+  // eight chesterfield club chairs round the table (you stand at your place; the chair's behind you): rounded, button-
+  // tufted oxblood leather, rolled arms, turned walnut legs
+  const leatherT = (tufted) => lavaCanvasTex(512, 512, (g, w, h) => {
+    g.fillStyle = '#4a1712'; g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 9000; i++) { g.fillStyle = `rgba(${Math.random() < 0.5 ? '120,50,40' : '15,4,2'},${Math.random() * 0.18})`; g.fillRect(Math.random() * w, Math.random() * h, 1 + Math.random() * 2, 1 + Math.random() * 2); }   // (grain)
+    for (let i = 0; i < 40; i++) { g.strokeStyle = 'rgba(10,2,0,0.18)'; g.lineWidth = 1; const x = Math.random() * w, y = Math.random() * h; g.beginPath(); g.moveTo(x, y); g.bezierCurveTo(x + 20, y + 5, x + 30, y - 6, x + 50, y + 2); g.stroke(); }   // (creases)
+    if (tufted) for (let y = 0; y <= h; y += 64) for (let x = (y / 64) % 2 ? 32 : 0; x <= w; x += 64) {   // diamond tufting: a button, folds running out from it
+      const gr = g.createRadialGradient(x, y, 0, x, y, 30); gr.addColorStop(0, 'rgba(0,0,0,0.55)'); gr.addColorStop(0.3, 'rgba(0,0,0,0.15)'); gr.addColorStop(1, 'rgba(255,170,150,0.06)'); g.fillStyle = gr; g.fillRect(x - 32, y - 32, 64, 64);
+      g.strokeStyle = 'rgba(0,0,0,0.3)'; g.lineWidth = 2; g.beginPath(); for (const [dx, dy] of [[32, 32], [-32, 32], [32, -32], [-32, -32]]) { g.moveTo(x, y); g.lineTo(x + dx * 0.9, y + dy * 0.9); } g.stroke();
+      g.fillStyle = '#2a0a06'; g.beginPath(); g.arc(x, y, 4, 0, 7); g.fill(); g.fillStyle = 'rgba(255,190,160,0.25)'; g.beginPath(); g.arc(x - 1, y - 1, 1.6, 0, 7); g.fill();
+    }
+  }, true);
+  const lMat = (t, rx) => { const m = new THREE.MeshMatcapMaterial({ matcap, map: t }); m.map.repeat.set(rx, rx); return m; };
+  const rb = (w, h, d, r, seg = 3) => {   // a rounded, padded block
+    const s = new THREE.Shape(), x = -w / 2, y = -h / 2; r = Math.min(r, w / 2 - 0.001, h / 2 - 0.001);
+    s.moveTo(x + r, y); s.lineTo(x + w - r, y); s.quadraticCurveTo(x + w, y, x + w, y + r); s.lineTo(x + w, y + h - r); s.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+    s.lineTo(x + r, y + h); s.quadraticCurveTo(x, y + h, x, y + h - r); s.lineTo(x, y + r); s.quadraticCurveTo(x, y, x + r, y);
+    const b = Math.min(0.045, d / 2.6), g = new THREE.ExtrudeGeometry(s, { depth: Math.max(0.001, d - 2 * b), bevelEnabled: true, bevelThickness: b, bevelSize: b * 0.9, bevelSegments: seg, curveSegments: 6 });
+    g.translate(0, 0, -(d - 2 * b) / 2); return rrSmooth(g);
+  };
+  const CH = { plain: [], tuft: [], wood: [], brass: [] };
   for (let i = 0; i < 8; i++) {
-    const a = rrAng(i), m4 = new THREE.Matrix4().makeRotationY(a).setPosition(Math.sin(a) * 3.45, 0, Math.cos(a) * 3.45);
-    chairGeos.seat.push(new THREE.BoxGeometry(0.75, 0.16, 0.62).translate(0, 0.46, -0.05).applyMatrix4(m4));
-    chairGeos.back.push(new THREE.BoxGeometry(0.75, 0.85, 0.16).translate(0, 0.95, 0.24).applyMatrix4(m4));
-    chairGeos.back.push(new THREE.CylinderGeometry(0.38, 0.38, 0.16, 16, 1, false, -Math.PI / 2, Math.PI).rotateX(Math.PI / 2).translate(0, 1.37, 0.24).applyMatrix4(m4));
-    for (const sx of [-1, 1]) { chairGeos.arm.push(new THREE.BoxGeometry(0.12, 0.28, 0.62).translate(sx * 0.42, 0.66, -0.02).applyMatrix4(m4)); for (const sz of [-1, 1]) chairGeos.leg.push(new THREE.CylinderGeometry(0.03, 0.025, 0.38, 8).translate(sx * 0.32, 0.19, -0.05 + sz * 0.24).applyMatrix4(m4)); }
+    const a = rrAng(i), m4 = new THREE.Matrix4().makeRotationY(a).setPosition(Math.sin(a) * 3.45, 0, Math.cos(a) * 3.45), put = (list, g) => list.push(g.applyMatrix4(m4));
+    put(CH.plain, rb(0.82, 0.26, 0.7, 0.06).translate(0, 0.3, 0));                                       // the base
+    put(CH.plain, rb(0.62, 0.56, 0.16, 0.1).rotateX(-Math.PI / 2).translate(0, 0.5, -0.06));              // the seat cushion
+    put(CH.tuft, rb(0.74, 0.62, 0.2, 0.16).rotateX(0.16).translate(0, 0.86, 0.26));                       // the tufted back
+    for (const sx of [-1, 1]) {
+      put(CH.tuft, rb(0.14, 0.34, 0.66, 0.05).translate(sx * 0.37, 0.58, 0.0));                           // the arm's side
+      put(CH.plain, new THREE.CylinderGeometry(0.095, 0.095, 0.7, 20).rotateX(Math.PI / 2).translate(sx * 0.4, 0.77, -0.01));   // the rolled arm
+      put(CH.plain, new THREE.SphereGeometry(0.095, 16, 10).scale(1, 1, 0.5).translate(sx * 0.4, 0.77, -0.36));
+      for (const sz of [-1, 1]) {
+        put(CH.wood, new THREE.LatheGeometry([[0, 0], [0.035, 0], [0.04, 0.03], [0.028, 0.08], [0.036, 0.12], [0.03, 0.17], [0, 0.17]].map(([r, y]) => new THREE.Vector2(r, y)), 12).translate(sx * 0.33, 0, sz * 0.27));   // a turned leg
+        put(CH.brass, new THREE.CylinderGeometry(0.03, 0.03, 0.015, 10).translate(sx * 0.33, 0.006, sz * 0.27));   // its brass cup
+      }
+    }
+    for (let k = 0; k < 9; k++) put(CH.brass, new THREE.SphereGeometry(0.012, 6, 4).translate(-0.36 + k * 0.09, 0.44, -0.35));   // brass nailheads on the front rail
   }
-  root.add(new THREE.Mesh(theaterMerge(chairGeos.seat), leather), new THREE.Mesh(theaterMerge(chairGeos.back), leather), new THREE.Mesh(theaterMerge(chairGeos.arm), leather), new THREE.Mesh(theaterMerge(chairGeos.leg), chairWood));
+  root.add(new THREE.Mesh(theaterMerge(CH.plain), lMat(leatherT(false), 1.6)), new THREE.Mesh(theaterMerge(CH.tuft), lMat(leatherT(true), 2.2)),
+    new THREE.Mesh(theaterMerge(CH.wood), plain(0x2a160a)), new THREE.Mesh(theaterMerge(CH.brass), GOLD));
   // a bar along the right-hand wall: counter, shelves of glowing bottles; the Hall of Fame over it
   box(0.8, 1.15, 6, 7.7, 0.575, 0, mat(planks, 1, 3)); box(0.9, 0.06, 6.1, 7.68, 1.18, 0, GOLD, false);
   for (const y of [2.5, 3.2]) box(0.3, 0.04, 5.4, 8.12, y, 0, mat(planks, 1, 3), false);
