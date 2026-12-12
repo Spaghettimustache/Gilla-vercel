@@ -9455,7 +9455,7 @@ function rrIcon(g, it, cx, cy, s, col) {   // a small drawn icon for each item
 }
 const RR = { O: null, root: null, col: null, inside: false, st: { phase: 'lobby', players: [] }, stAt: 0, seat: -1, gun: null, drum: null, flash: null,
   boardTex: null, tags: [], rings: [], panel: null, panelTex: null, slots: [], lastN: 0, itemN: 0, introN: 0, intro: null, peek: null, fx: [], amb: null, anim: null, fog: null, told: false, pressAt: 0, beatAt: 0, shownKey: '', panelKey: '', sitTex: null, sitKey: '', gore: [], fleshTex: null };
-const RR_SPOT = 3.0, RR_TABLE = 2.3, RR_TOP = 0.95;
+const RR_SPOT = 2.55, RR_TABLE = 2.3, RR_TOP = 0.95;   // (your place: close in at the table, your chair just behind you)
 function rrOrigin() { const s = META.spawn.pos; return new V3(s[0] - 2600, s[1] + 30, s[2] - 2600); }
 function rrHere(p) { if (!RR.root) return false; const l = p.clone().sub(RR.O); return Math.abs(l.x) < 8.3 && Math.abs(l.z) < 8.3 && l.y > -3 && l.y < 8; }
 const rrAng = i => i * Math.PI / 4;
@@ -9616,7 +9616,7 @@ function buildRoulette() {
   };
   const CH = { plain: [], tuft: [], wood: [], brass: [] };
   for (let i = 0; i < 8; i++) {
-    const a = rrAng(i), m4 = new THREE.Matrix4().makeRotationY(a).setPosition(Math.sin(a) * 3.45, 0, Math.cos(a) * 3.45), put = (list, g) => list.push(g.applyMatrix4(m4));
+    const a = rrAng(i), m4 = new THREE.Matrix4().makeRotationY(a).setPosition(Math.sin(a) * 3.0, 0, Math.cos(a) * 3.0), put = (list, g) => list.push(g.applyMatrix4(m4));
     put(CH.plain, rb(0.82, 0.26, 0.7, 0.06).translate(0, 0.3, 0));                                       // the base
     put(CH.plain, rb(0.62, 0.56, 0.16, 0.1).rotateX(-Math.PI / 2).translate(0, 0.5, -0.06));              // the seat cushion
     put(CH.tuft, rb(0.74, 0.62, 0.2, 0.16).rotateX(0.16).translate(0, 0.86, 0.26));                       // the tufted back
@@ -9666,7 +9666,7 @@ function buildRoulette() {
   // a place for each of 8: a ring on the floor, a name tag over it
   for (let i = 0; i < 8; i++) {
     const p = rrSpot(i).sub(O);
-    const ring = new THREE.Mesh(new THREE.RingGeometry(0.44, 0.5, 40), new THREE.MeshBasicMaterial({ color: 0x5a4a2a, side: THREE.DoubleSide })); ring.rotation.x = -Math.PI / 2; ring.position.set(p.x, 0.012, p.z); root.add(ring); RR.rings.push(ring);
+    const ring = new THREE.Mesh(new THREE.RingGeometry(0.3, 0.35, 40), new THREE.MeshBasicMaterial({ color: 0x5a4a2a, side: THREE.DoubleSide })); ring.rotation.x = -Math.PI / 2; ring.position.set(p.x, 0.012, p.z); root.add(ring); RR.rings.push(ring);
     const t = rrTex(512, 256), tag = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, transparent: true, depthWrite: false, fog: false })); tag.scale.set(1.05, 0.525, 1); tag.position.set(p.x, 2.5, p.z); root.add(tag); RR.tags.push({ tag, t, key: '' });
   }
   // a candle in a brass holder at each place, on the table's edge: lit while that player's in, snuffed when they're out
@@ -10199,7 +10199,7 @@ function rrGunStep(dt) {
   }
   if (A) {   // a shot: aim, hold, fire, settle
     A.t += dt; const L = A.L, self = L.by === L.target, shooter = rrBy(L.by), th = rrHead(L.target);
-    const sp = shooter ? rrSpot(shooter[2], self ? 2.55 : 2.0, self ? 1.55 : 1.45) : O.clone().add(new V3(0, 1.5, 0));
+    const sp = shooter ? rrSpot(shooter[2], RR_SPOT - (self ? 0.45 : 1.0), self ? 1.55 : 1.45) : O.clone().add(new V3(0, 1.5, 0));
     pos = sp; look = th;
     if (A.t > 1.35 && !A.fired) {
       A.fired = true; const tg = rrBy(L.target), tn = tg ? (tg[0] === myId ? 'YOU' : tg[1].toUpperCase()) : '?';
@@ -10214,7 +10214,7 @@ function rrGunStep(dt) {
     if (A.fired && L.bang && clock.t < RR.flashUntil2) { RR.flash.visible = RR.flash2.visible = true; RR.flash.rotation.z = Math.random() * 6; }
     if (A.fired) pos = pos.clone().add(new V3(0, Math.max(0, 0.12 - (A.t - 1.35) * 0.4), 0));   // (the kick)
     if (A.t > 2.75) RR.anim = null;
-  } else if (S.phase === 'play' && S.turn) { const t = rrBy(S.turn); if (t) { pos = rrSpot(t[2], 2.05, 1.5 + Math.sin(clock.t * 2) * 0.04); look = O.clone().add(new V3(0, 1.45, 0)); } }
+  } else if (S.phase === 'play' && S.turn) { const t = rrBy(S.turn); if (t) { pos = rrSpot(t[2], RR_SPOT - 0.95, 1.5 + Math.sin(clock.t * 2) * 0.04); look = O.clone().add(new V3(0, 1.45, 0)); } }
   if (!pos) { G.position.lerp(new V3(0, RR_TOP + 0.08, 0), Math.min(1, dt * 4)); G.rotation.set(0, clock.t * 0.4, 0); G.rotateZ(Math.PI / 2); return; }
   const want = pos.clone().sub(O); G.position.lerp(want, Math.min(1, dt * 6));
   const q0 = G.quaternion.clone(); G.lookAt(look); const q1 = G.quaternion.clone(); G.quaternion.copy(q0).slerp(q1, Math.min(1, dt * 7));
@@ -10278,7 +10278,7 @@ function updateRoulette(dt) {
   const mine = inside && S.phase === 'play' && S.turn === myId && !RR.anim && !RR.intro, me = rrMe();
   RR.panel.visible = !!(mine && me);
   if (RR.panel.visible) {
-    const p = rrSpot(me[2], 2.32, 1.5).sub(RR.O); RR.panel.position.copy(p);
+    const p = rrSpot(me[2], RR_SPOT - 0.68, 1.5).sub(RR.O); RR.panel.position.copy(p);
     RR.panel.lookAt(rrSpot(me[2], RR_SPOT + 0.4, 1.9)); rrDrawPanel();
     if (clock.t > RR.beatAt) { RR.beatAt = clock.t + Math.max(0.45, rrLeft(S.turnLeft) / 15); rrSound('beat'); }
   }
